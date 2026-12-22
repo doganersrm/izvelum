@@ -1,0 +1,54 @@
+{
+  "name": "izvelum",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "npm run build && node backend/src/server.ts",
+    "demo": "npm run build && node backend/src/server.ts",
+    "build": "tsc -p tsconfig.json --noEmit && vite build --config frontend/vite.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test --test-concurrency=1 tests/*.test.ts ../collector/tests/*.test.ts",
+    "test:legacy": "node ../ornek/test.cjs",
+    "test:e2e": "node --test --test-concurrency=1 tests/ui.test.ts",
+    "db:migrate": "node database/src/cli.ts migrate",
+    "db:seed": "node database/src/cli.ts seed",
+    "start": "node backend/src/server.ts",
+    "service:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 kur -Bekle",
+    "service:update": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 guncelle -Zorla",
+    "service:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 kaldir -Bekle",
+    "service:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 durum",
+    "service:restart": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 yeniden",
+    "service:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 durdur",
+    "service:logs": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 kayitlar",
+    "service:firewall": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 guvenlik-duvari",
+    "service:channel:stable": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 kanal-kararli",
+    "service:channel:test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 kanal-deneme",
+    "service:support": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/izvelum.ps1 destek"
+  },
+  "dependencies": {
+    "@fastify/helmet": "^13.0.2",
+    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/static": "^11.0.0",
+    "@peculiar/x509": "^1.14.3",
+    "fastify": "^5.6.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  }
+}

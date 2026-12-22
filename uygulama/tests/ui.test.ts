@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+const src=(p:string)=>readFileSync(resolve(import.meta.dirname,'../frontend/src',p),'utf8');
+const css=src('styles.css'),app=src('App.tsx'),common=src('screens/common.tsx'),palette=src('engine/palette.ts');
+const screens=[app,common,src('screens/desktop.tsx'),src('screens/mobile.tsx'),src('modals.tsx')].join('\n');
+test('koyu ve açık tema referans paletini kullanır',()=>{assert.match(css,/--bg:#091f20/);assert.match(css,/html\[data-theme=light\]/);assert.match(css,/--coral:#ff7044/);assert.match(palette,/bg:'#091f20'/);assert.match(palette,/bg:'#f6f6f0'/);assert.match(common,/Açık temaya geç/)});
+test('yazı tipleri marka klasöründen paketlenir',()=>{for(const f of ['DMSans_400Regular','DMSans_700Bold','DMMono_400Regular','Fraunces_400Regular','Fraunces_400Regular_Italic'])assert.match(css,new RegExp(f+'\\.ttf'))});
+test('mobil görünüm referans gibi 1000 piksel altında 390 piksellik tuvale geçer',()=>{assert.match(app,/clientWidth <= 1000/);assert.match(app,/Math\.min\(w, 515\) \/ 390/);assert.match(css,/@media\(max-width:1000px\)/)});
+test('ana alanlar semantik HTML olarak tanımlıdır',()=>{for(const tag of ['<header','<nav','<main','<section','<aside','<footer','<dialog'])assert.ok(screens.includes(tag),tag)});
+test('hareket azaltma tercihi korunur',()=>{assert.match(css,/prefers-reduced-motion:reduce/);assert.match(app,/prefers-reduced-motion: reduce/)});

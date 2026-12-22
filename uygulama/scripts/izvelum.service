@@ -1,0 +1,30 @@
+# İzvelum systemd birimi (Linux). Kurulum:
+#   sudo useradd --system --home /opt/izvelum --shell /usr/sbin/nologin izvelum
+#   sudo chown -R izvelum:izvelum /opt/izvelum/uygulama/data
+#   sudo cp scripts/izvelum.service /etc/systemd/system/izvelum.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now izvelum
+# Kayıtlar: journalctl -u izvelum -f   ·   Kurulum şifresi: /opt/izvelum/uygulama/data/kurulum-sifresi.txt
+# Yol farklıysa WorkingDirectory ve ExecStart satırlarını düzenle.
+[Unit]
+Description=Izvelum ag davranis analizi
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=izvelum
+Group=izvelum
+WorkingDirectory=/opt/izvelum/uygulama
+ExecStart=/usr/bin/node backend/src/server.ts
+Restart=always
+RestartSec=5
+# Sertleştirme: yalnız data klasörüne yazabilir.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/izvelum/uygulama/data
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

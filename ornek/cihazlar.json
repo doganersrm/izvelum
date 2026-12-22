@@ -1,0 +1,146 @@
+[
+  {
+    "device": "DEPO-07",
+    "zone": "Depo",
+    "ip": "192.0.2.11",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "MUH-03",
+    "zone": "Ofis",
+    "ip": "192.0.2.12",
+    "kind": "Dizüstü"
+  },
+  {
+    "device": "URETIM-02",
+    "zone": "Üretim",
+    "ip": "192.0.2.13",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "OFIS-12",
+    "zone": "Ofis",
+    "ip": "192.0.2.14",
+    "kind": "Dizüstü"
+  },
+  {
+    "device": "DEPO-01",
+    "zone": "Depo",
+    "ip": "192.0.2.15",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "DEPO-02",
+    "zone": "Depo",
+    "ip": "192.0.2.16",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "ETIKET-01",
+    "zone": "Depo",
+    "ip": "192.0.2.17",
+    "kind": "Yazıcı"
+  },
+  {
+    "device": "EL-04",
+    "zone": "Depo",
+    "ip": "192.0.2.18",
+    "kind": "El terminali"
+  },
+  {
+    "device": "EL-05",
+    "zone": "Depo",
+    "ip": "192.0.2.19",
+    "kind": "El terminali"
+  },
+  {
+    "device": "URETIM-03",
+    "zone": "Üretim",
+    "ip": "192.0.2.20",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "URETIM-04",
+    "zone": "Üretim",
+    "ip": "192.0.2.21",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "KALITE-01",
+    "zone": "Üretim",
+    "ip": "192.0.2.22",
+    "kind": "Dizüstü"
+  },
+  {
+    "device": "KALITE-02",
+    "zone": "Üretim",
+    "ip": "192.0.2.23",
+    "kind": "Dizüstü"
+  },
+  {
+    "device": "KALITE-03",
+    "zone": "Üretim",
+    "ip": "192.0.2.24",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "OFIS-01",
+    "zone": "Ofis",
+    "ip": "192.0.2.25",
+    "kind": "Dizüstü"
+  },
+  {
+    "device": "OFIS-02",
+    "zone": "Ofis",
+    "ip": "192.0.2.26",
+    "kind": "Dizüstü"
+  },
+  {
+    "device": "OFIS-03",
+    "zone": "Ofis",
+    "ip": "192.0.2.27",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "OFIS-04",
+    "zone": "Ofis",
+    "ip": "192.0.2.28",
+    "kind": "Dizüstü"
+  },
+  {
+    "device": "MUH-02",
+    "zone": "Ofis",
+    "ip": "192.0.2.29",
+    "kind": "İş istasyonu"
+  },
+  {
+    "device": "ARSIV-01",
+    "zone": "Altyapı",
+    "ip": "192.0.2.30",
+    "kind": "Sunucu"
+  },
+  {
+    "device": "ERP-01",
+    "zone": "Altyapı",
+    "ip": "192.0.2.31",
+    "kind": "Sunucu"
+  },
+  {
+    "device": "WMS-01",
+    "zone": "Altyapı",
+    "ip": "192.0.2.32",
+    "kind": "Sunucu"
+  },
+  {
+    "device": "EL-06",
+    "zone": "Depo",
+    "ip": "192.0.2.33",
+    "kind": "El terminali"
+  },
+  {
+    "device": "OFIS-11",
+    "zone": "Ofis",
+    "ip": "192.0.2.34",
+    "kind": "Dizüstü"
+  }
+]

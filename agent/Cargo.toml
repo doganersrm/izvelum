@@ -1,0 +1,31 @@
+[package]
+name = "izvelum-agent"
+version = "0.2.1"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "İzvelum Windows ajanı: ETW ile ağ özetlerini toplar ve İzvelum sunucusuna gönderir."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[target.'cfg(windows)'.dependencies]
+ferrisetw = "1.2"
+windows-service = "=0.7.0"
+schannel = "=0.1.27"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Power", "Win32_Security", "Win32_Storage_FileSystem"] }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "izvelum-ajan"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

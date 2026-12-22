@@ -1,0 +1,80 @@
+# İzvelum ajanını Windows'ta derler, test eder ve sürümü GitHub Releases'e koyar.
+# agent/ klasöründe bir değişiklik main'e gelince ya da elle (Actions → Run workflow) çalışır.
+name: ajan
+
+on:
+  push:
+    branches: [main]
+    paths: ['agent/**', '.github/workflows/ajan.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            agent/target
+          key: ajan-${{ hashFiles('agent/Cargo.lock') }}
+      - name: Test
+        run: cargo test --locked
+      - name: Derle
+        run: cargo build --release --locked
+      # Kod imzalama: depoda WINDOWS_CERT_PFX (PFX dosyasının base64 hali) ve WINDOWS_CERT_PASSWORD gizlileri
+      # tanımlıysa exe imzalanır ve zaman damgası eklenir; yoksa bu adım atlanır, ajan imzasız yayınlanır.
+      # Ayrıntı: README.md, "Windows ajanı" bölümü
+      - name: İmzala
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX }}
+          PFX_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          TS_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+        run: |
+          if (-not $env:PFX_B64) { Write-Host 'İmza sertifikası tanımlı değil; ajan imzasız yayınlanacak.'; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP 'imza.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          try {
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw 'signtool bulunamadı.' }
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:PFX_PASS /tr $env:TS_URL /td SHA256 /d 'İzvelum ajanı' target\release\izvelum-ajan.exe
+            if ($LASTEXITCODE) { throw "İmzalama başarısız ($LASTEXITCODE)." }
+            & $signtool.FullName verify /pa /v target\release\izvelum-ajan.exe
+            if ($LASTEXITCODE) { throw "İmza doğrulanamadı ($LASTEXITCODE)." }
+          } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
+      - name: Sürüm
+        id: v
+        run: |
+          ver=$(./target/release/izvelum-ajan.exe surum | awk '{print $2}')
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          sha256sum target/release/izvelum-ajan.exe | awk '{print $1}' > target/release/izvelum-ajan.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: izvelum-ajan-${{ steps.v.outputs.ver }}
+          path: |
+            agent/target/release/izvelum-ajan.exe
+            agent/target/release/izvelum-ajan.exe.sha256
+      - name: Yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ajan-v${{ steps.v.outputs.ver }}"
+          files="target/release/izvelum-ajan.exe target/release/izvelum-ajan.exe.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $files --clobber
+          else
+            gh release create "$tag" $files --title "İzvelum ajanı ${{ steps.v.outputs.ver }}" \
+              --notes "Windows ajanı. Kurulum için README.md dosyasındaki Windows ajanı bölümüne bak. Commit: ${{ github.sha }}"
+          fi
