@@ -19,6 +19,10 @@ Izvelum is a local network behavior analytics application for small IT and secur
 | **Accounts and roles** | An administrator account is created on first run. The administrator adds users, groups devices and decides who sees which devices. |
 | **Two-factor authentication** | Every account can turn on TOTP 2FA with Google Authenticator, Microsoft Authenticator or a similar app. It is optional. |
 | **Alert rules and notifications** | Passive hours, high volume, high usage, daily total, new destination and anomaly score rules. Notifications collect under the bell in the header. |
+| **Incident review** | Every incident shows the real connections of that 15 minutes as a draggable map. Clicking a node opens the Connections window filtered to that destination. |
+| **Connections** | Search and sort by program, destination, port and domain, from 15 minutes up to 7 days. |
+| **Reports** | Interactive 7- and 30-day reports, pilot metrics and a downloadable A4 PDF. |
+| **Windows agent** | Install with a one-line PowerShell command or GPO; per-program, per-destination measurement without reading packet contents. |
 | **HTTPS on your network** | A one-time setup password, address and port selection, and a root certificate of its own. Data stays in SQLite, and there are no external calls. |
 
 <p>
@@ -199,6 +203,19 @@ $env:IZVELUM_BIND = '127.0.0.1'; $env:IZVELUM_PORT = '4310'; npm run demo
 
 If the stored address can't be opened (for example, the chosen IP no longer exists on the machine), the server starts with the default setting.
 
+## Incident review
+
+The **Olaylar** (incidents) page lists every incident by priority and decision. Open one to see:
+
+- **Connection map:** each destination the source computer contacted in that 15-minute slot is a node; its size and ripple follow the amount of data sent. Drag nodes around; hover for a one-line summary of what was sent and received.
+- Clicking a node opens the **Bağlantılar** (connections) window filtered to that destination. Search and sort by program, destination, port and domain, and widen the window from 15 minutes to 7 days.
+- **Decision:** in review, planned activity, suspicious or false alarm. Decisions are stored with a note and a version.
+
+<p>
+  <img src="docs/images/events.png" width="49%" alt="Incident list">
+  <img src="docs/images/traffic.png" width="49%" alt="Connections window">
+</p>
+
 ## Real data from computers: the Windows agent
 
 `izvelum-ajan.exe` runs on each computer as a small Windows service (`IzvelumAjan`). It reads which program sends how much data to which address from Windows' own event tracing (ETW), summarizes it every minute and sends it to Izvelum, compressed. It does not capture packets or read content. If the server is unreachable it queues data on disk (up to 50 MB). The Izvelum server downloads the agent from GitHub Releases and hands it out to computers itself.
@@ -210,6 +227,8 @@ If the stored address can't be opened (for example, the chosen IP no longer exis
 The line runs on every policy refresh; it does nothing if the agent is current and installs a newer one if the server has it. On a computer: `izvelum-ajan.exe durum` (status), `dene` (collects for 70 s without installing), `kaldir` (uninstall; `--veriyi-sil` also removes settings and queue).
 
 > The agent is currently not code-signed. Some antivirus products may flag it; add an exclusion for `C:\Program Files\IzvelumAjan\izvelum-ajan.exe` if needed. Every release ships a `.sha256` file. The build signs the agent automatically once `WINDOWS_CERT_PFX` and `WINDOWS_CERT_PASSWORD` secrets are set.
+
+![Agents and storage panel](docs/images/agents.png)
 
 ### What the agent collects, and what it doesn't
 
@@ -269,6 +288,15 @@ Notifications collect under the **bell** in the header, and the unread count ref
   <img src="docs/images/alert-rules.png" width="49%" alt="Alert rules">
 </p>
 
+## Reports
+
+**Raporlar** (reports) summarizes the last 7 or 30 days: total data sent, active devices, daily volume and incidents, an hourly heat map, top devices, programs and domains, incident breakdown and highlighted incidents. **Pilot metrics** show the share of incidents reviewed and closed, the false-alarm rate and the median time from an incident opening to its first decision. **PDF indir** downloads the same data as a print-ready A4 report. Analysts only see reports for the devices assigned to them.
+
+<p>
+  <img src="docs/images/reports.png" width="49%" alt="Reports screen">
+  <img src="docs/images/report-pdf.png" width="49%" alt="Downloaded PDF report">
+</p>
+
 ## Account menu
 
 The avatar in the top-right corner opens the account menu. It holds:
@@ -286,7 +314,10 @@ The avatar in the top-right corner opens the account menu. It holds:
 
 On mobile, the same features fit a 390 px layout:
 
-<img src="docs/images/mobile.png" width="300" alt="Mobile view">
+<p>
+  <img src="docs/images/mobile.png" width="260" alt="Mobile view: overview">
+  <img src="docs/images/mobile-reports.png" width="260" alt="Mobile view: reports">
+</p>
 
 ## Security model
 

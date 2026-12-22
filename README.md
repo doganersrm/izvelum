@@ -19,6 +19,10 @@
 | **Hesaplar ve roller** | İlk açılışta yönetici hesabı oluşturulur. Yönetici kullanıcı ekler, cihazları gruplar ve kimin hangi cihazları göreceğini belirler. |
 | **İki adımlı doğrulama** | Her hesap Google Authenticator, Microsoft Authenticator ve benzeri uygulamalarla isteğe bağlı TOTP 2FA açabilir. |
 | **Alarm kuralları ve bildirimler** | Pasif saat, yüksek boyut, yüksek kullanım, günlük toplam, yeni hedef ve olay puanı kuralları. Bildirimler üst çubuktaki zilde toplanır. |
+| **Olay inceleme** | Her olay, o 15 dakikanın gerçek bağlantılarını sürüklenebilir bir harita olarak gösterir. Bir düğüme tıklamak Bağlantılar penceresini o hedefe süzülmüş açar. |
+| **Bağlantılar** | Program, hedef, port ve alan adına göre arama ve sıralama; 15 dakikadan 7 güne kadar. |
+| **Raporlar** | 7 ve 30 günlük etkileşimli rapor, pilot ölçümleri ve indirilebilir A4 PDF. |
+| **Windows ajanı** | Tek satırlık PowerShell ya da GPO ile kurulum; paket içeriği okumadan program ve hedef bazında ölçüm. |
 | **Ağda HTTPS** | İlk kurulumda tek kullanımlık şifre, adres ve port seçimi, kendi kök sertifikası. Veriler SQLite'ta kalır, harici çağrı yapılmaz. |
 
 <p>
@@ -199,6 +203,19 @@ $env:IZVELUM_BIND = '127.0.0.1'; $env:IZVELUM_PORT = '4310'; npm run demo
 
 Kayıtlı adres açılamazsa (örneğin seçilen IP artık makinede yoksa) sunucu varsayılan ayarla açılır.
 
+## Olay inceleme
+
+**Olaylar** sayfası tüm olayları öncelik ve karara göre listeler. Bir olayı açınca:
+
+- **Bağlantı haritası:** kaynak bilgisayardan o 15 dakikada gidilen her hedef bir düğümdür; düğüm büyüklüğü ve dalgalanması gönderilen veri miktarına göre değişir. Düğümleri tutup sürükleyebilirsin, üzerine gelince tek satırda hedefin ne kadar gönderip aldığı görünür.
+- Bir düğüme tıklamak **Bağlantılar** penceresini o hedefe süzülmüş olarak açar. Pencerede program, hedef, port ve alan adına göre arayıp sıralayabilir, dönemi 15 dakikadan 7 güne genişletebilirsin.
+- **Karar ver:** İncelemede, Planlı işlem, Şüpheli ya da Yanlış alarm. Kararlar not ve sürümle saklanır.
+
+<p>
+  <img src="docs/images/events.png" width="49%" alt="Olaylar listesi">
+  <img src="docs/images/traffic.png" width="49%" alt="Bağlantılar penceresi">
+</p>
+
 ## Bilgisayarlardan gerçek veri: Windows ajanı
 
 `izvelum-ajan.exe` her bilgisayarda küçük bir Windows hizmeti (`IzvelumAjan`) olarak çalışır. Hangi programın hangi adrese ne kadar veri gönderdiğini Windows'un kendi olay kaydından (ETW) okur, dakikada bir özetleyip İzvelum'a sıkıştırılmış olarak gönderir. Paket yakalamaz, içerik okumaz. Sunucuya ulaşamazsa veriyi diskte bekletir (en çok 50 MB).
@@ -221,6 +238,8 @@ Kod her ilke yenilemesinde çalışır; ajan güncelse hiçbir şey yapmaz, sunu
 Bir bilgisayarda elle: `izvelum-ajan.exe durum` (durum), `dene` (kurmadan 70 saniye toplar ve ne gördüğünü yazar), `kaldir` (`--veriyi-sil` ile ayar ve kuyruğu da siler). Dosyalar: `C:\Program Files\IzvelumAjan` ve `C:\ProgramData\IzvelumAjan`.
 
 > Ajan şu an kod imzasız yayınlanır. Bazı antivirüsler uyarı verebilir; gerekirse `C:\Program Files\IzvelumAjan\izvelum-ajan.exe` için istisna tanımla. Her sürümle bir `.sha256` dosyası yayınlanır. Derleme, GitHub'a `WINDOWS_CERT_PFX` ve `WINDOWS_CERT_PASSWORD` gizlileri tanımlanınca ajanı kendiliğinden imzalar.
+
+![Ajanlar ve depolama paneli](docs/images/agents.png)
 
 ### Ajan ne toplar, ne toplamaz?
 
@@ -294,6 +313,11 @@ Bildirimler üst çubuktaki **zilde** toplanır. Okunmamış bildirim sayısı h
 
 Üst menüdeki **Raporlar** son 7 ya da 30 günü özetler: toplam gönderim, veri gönderen cihaz sayısı, günlük gönderim ve olaylar, öncelik ve karar dağılımı, en çok veri gönderen cihazlar, programlar ve alan adları, öne çıkan olaylar. Pilot ölçümleri bölümü incelenip kapanan olay oranını, yanlış alarm oranını ve olay açılışından ilk karara kadar geçen ortanca süreyi gösterir. **PDF indir**, aynı verileri basılı okumaya uygun A4 rapor olarak verir. Analist yalnız kendisine atanan cihazların raporunu görür.
 
+<p>
+  <img src="docs/images/reports.png" width="49%" alt="Raporlar ekranı">
+  <img src="docs/images/report-pdf.png" width="49%" alt="İndirilen PDF raporu">
+</p>
+
 ## Hesap menüsü
 
 Sağ üstteki profil simgesi hesap menüsünü açar. Bu menüde:
@@ -311,7 +335,10 @@ Sağ üstteki profil simgesi hesap menüsünü açar. Bu menüde:
 
 Mobil görünüm aynı özellikleri 390 piksellik bir düzende sunar:
 
-<img src="docs/images/mobile.png" width="300" alt="Mobil görünüm">
+<p>
+  <img src="docs/images/mobile.png" width="260" alt="Mobil görünüm: genel bakış">
+  <img src="docs/images/mobile-reports.png" width="260" alt="Mobil görünüm: raporlar">
+</p>
 
 ## Güvenlik modeli
 
