@@ -34,6 +34,9 @@ test('kurulum betiği ve ajan dosyası oturumsuz indirilir, özet tutar', async 
   assert.equal(ps.statusCode, 200);
   assert.match(ps.body, /kur --sunucu \$s --parmakizi \$f --anahtar \$k/);
   assert.equal(/[^\x00-\x7f]/.test(ps.body), false, 'betik yalnız ASCII olmalı');
+  // Sunucu ya da parmak izi değiştiyse (yeni sunucuya taşıma) 'güncel' denip geçilmez.
+  assert.match(ps.body, /\$cfg\.server -eq \$s\.TrimEnd\('\/'\) -and \$cfg\.caFingerprint -eq \$f/);
+  assert.match(ps.body, /if \(\$same -and \$svc/);
   assert.equal((await get('/api/agent/v1/ajan.sha256')).body, want);
   const bin = await get('/api/agent/v1/ajan.exe');
   assert.equal(bin.statusCode, 200);

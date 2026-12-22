@@ -33,7 +33,8 @@ export function agentBinary(path: string): AgentBinary {
 /**
  * Bilgisayarda çalışan kurulum betiği. Panelin verdiği tek satır $s (sunucu), $f (parmak izi), $k (kurulum anahtarı)
  * değişkenlerini ve sertifika denetimini kurup bunu indirir. Yalnız ASCII: WebClient sistem kod sayfasıyla okur.
- * Ajan kurulu ve dosyası sunucudakiyle aynıysa hiçbir şey yapmaz; farklıysa yenisini indirip kurar (güncelleme).
+ * Ajan kurulu, dosyası sunucudakiyle aynı ve aynı sunucuya bağlıysa hiçbir şey yapmaz. Dosya farklıysa yenisini kurar;
+ * sunucu adresi ya da parmak izi değiştiyse (yeni sunucuya taşıma) ajan yeniden kaydolur.
  */
 export const INSTALL_PS1 = [
   "$ErrorActionPreference = 'Stop'",
@@ -42,7 +43,10 @@ export const INSTALL_PS1 = [
   "try { $want = $wc.DownloadString($s + '/api/agent/v1/ajan.sha256').Trim().ToUpper() }",
   "catch { throw ('Izvelum sunucusunda dagitilacak ajan dosyasi yok. Panelde Ajanlar ve depolama ekranina bak. (' + $_.Exception.Message + ')') }",
   "$svc = Get-Service IzvelumAjan -ErrorAction SilentlyContinue",
-  "if ($svc -and (Test-Path $exe) -and (Get-FileHash $exe -Algorithm SHA256).Hash -eq $want) {",
+  "$cfg = $null; $cf = Join-Path $env:ProgramData 'IzvelumAjan\\ayar.json'",
+  "if (Test-Path $cf) { try { $cfg = Get-Content $cf -Raw | ConvertFrom-Json } catch { $cfg = $null } }",
+  "$same = $cfg -and $cfg.server -eq $s.TrimEnd('/') -and $cfg.caFingerprint -eq $f",
+  "if ($same -and $svc -and (Test-Path $exe) -and (Get-FileHash $exe -Algorithm SHA256).Hash -eq $want) {",
   "  if ($svc.Status -ne 'Running') { Start-Service IzvelumAjan }",
   "  Write-Output 'Izvelum ajani kurulu ve guncel.'; return",
   "}",
