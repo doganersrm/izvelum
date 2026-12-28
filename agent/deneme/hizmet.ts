@@ -3,7 +3,7 @@
 //   node agent/deneme/hizmet.ts agent/target/release/izvelum-ajan.exe
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -17,7 +17,8 @@ const exe = join(program, 'izvelum-ajan.exe'), old = join(program, 'izvelum-ajan
 
 const sha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex').toUpperCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const t0 = Date.now(), say = (s: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)} sn] ${s}`);
+const t0 = Date.now(), steps: string[] = [];
+const say = (s: string) => { const line = `[${((Date.now() - t0) / 1000).toFixed(0)} sn] ${s}`; steps.push(line); console.log(line); };
 const run = (cmd: string, args: string[], ok = [0]) => {
   const r = spawnSync(cmd, args, { encoding: 'utf8' });
   if (!ok.includes(r.status ?? -1)) throw new Error(`${cmd} ${args[0]}: ${r.status}\n${r.stdout}${r.stderr}`);
@@ -92,6 +93,9 @@ try {
   if (existsSync(program) || existsSync(data)) throw new Error('Kaldırma dosya bıraktı.');
   say('TAMAM');
 } catch (e) {
-  try { console.log('--- ajan.log\n' + readFileSync(join(data, 'ajan.log'), 'utf8') + '\n--- durum\n' + JSON.stringify(state()) + '\n' + run('sc.exe', ['query', 'IzvelumAjan'], [0, 1060])); } catch { /* kurulmamış olabilir */ }
-  console.error(e); process.exitCode = 1;
+  const part = (name: string, fn: () => string) => { try { return `--- ${name}\n${fn().trim()}`; } catch (x) { return `--- ${name}: ${(x as Error).message}`; } };
+  const report = [String(e), ...steps, part('ajan.log', () => readFileSync(join(data, 'ajan.log'), 'utf8')), part('durum', () => readFileSync(stateFile, 'utf8')),
+    part('dosyalar', () => readdirSync(program).join(' ')), part('hizmet', () => run('sc.exe', ['query', 'IzvelumAjan'], [0, 1060]))].join('\n');
+  // Hata notu olarak da yazılır: neden, kayıtlara girmeden görülebilsin.
+  console.log('::error::' + report.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')); process.exitCode = 1;
 } finally { server.kill(); }
