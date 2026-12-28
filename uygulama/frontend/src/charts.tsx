@@ -1,7 +1,6 @@
 // Grafiklerin React sarmalayıcıları. Tüm çizim engine/ altındadır.
 // Her grafik tıklanabilir: imlecin altındaki öğe vurgulanır, tıklama ilgili alanı seçer.
 import { useMemo } from 'react';
-import { buildHistory, paintHistoryFrame, paintHistoryStatic, pickHistory, lerpHistory } from './engine/history.ts';
 import { Stage } from './Stage.tsx';
 import { chartPanel, MB, lerp } from './engine/core.ts';
 import { buildWave, paintWaveStatic, paintWaveFrame, lerpWave, pickWave, type WaveInput, type WavePick, type WaveSel, type WaveLine } from './engine/wave.ts';
@@ -38,13 +37,6 @@ export function Wave({ devices, event, sel, x, y, w, h, stage, label, onPick, on
   onPick: (p: WavePick) => void; onKey?: (key: string) => boolean;
 }) {
   const focusId = sel.id ?? event?.deviceId ?? null;
-  const featured = sel.k === null ? devices.find(d => d.id === event?.deviceId) : undefined;
-  const history = useMemo(() => {
-    if (!featured || !event || featured.send[event.k] == null || featured.rows.length !== 15) return null;
-    const anomaly = featured.dayEvents.find(e => e.k === event.k);
-    return { x,y,w,h, grow: 1, rows: featured.rows, id: featured.id, k: event.k,
-      hasLarge: !!anomaly?.facts.some(([fact]) => fact === 'volume') };
-  }, [featured, event?.k, x, y, w, h]);
   const sig = devices.map((d) => d.id).join(',');
   const input = useMemo<WaveInput>(() => {
     const order = waveOrder(devices, focusId), n = order.length, hasFocus = focusId !== null && order[n - 1]?.id === focusId;
@@ -56,11 +48,7 @@ export function Wave({ devices, event, sel, x, y, w, h, stage, label, onPick, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, devices[0]?.rows, focusId, event?.deviceId, event?.k, x, y, w, h]);
   const look = useMemo(() => sel, [sel.id, sel.k]);
-  if (history) return <Stage key="history" {...stage} input={history} lerp={lerpHistory} enter={grown}
-    build={buildHistory} paintStatic={paintHistoryStatic} paintFrame={paintHistoryFrame}
-    animated={m => m.peak > 0} pick={pickHistory} onPick={onPick} onKey={onKey}
-    label="Önceki 14 gün ve seçili gün. Ön çizgide cihazı, boş alanda tüm ağın aralığını seç. Ok tuşlarıyla gezin." />;
-  return <Stage key="network" {...stage} input={input} lerp={lerpWave} enter={grown} duration={900} label={label}
+  return <Stage {...stage} input={input} lerp={lerpWave} enter={grown} duration={900} label={label}
     build={buildWave} paintStatic={paintWaveStatic} paintFrame={paintWaveFrame} animated={(m) => m.peak > 0}
     sel={look} pick={pickWave} onPick={onPick} onKey={onKey} />;
 }

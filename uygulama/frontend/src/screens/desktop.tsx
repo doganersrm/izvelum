@@ -93,12 +93,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
       {ds.length > 0 && <Wave devices={ds} event={e ? { deviceId: e.deviceId, k: e.k } : null} sel={sel} x={520} y={245} w={810} h={247} stage={{ x: 500, y: 200, w: 850, h: 345 }}
         onPick={(p) => togglePick(ctx, p)} onKey={waveKeys(ctx, ds, e)}
         label={`${ds.length} cihazın seçili gündeki gönderim eğrileri; her çizgi bir cihaz. Bir çizgiye tıklayarak cihazı, boş alana tıklayarak tüm ağın o aralığını seç. Ok tuşlarıyla gezin, Esc ile kaldır.`} />}
-      {e && !f && d?.send[e.k] != null ? <>
-        <i className="rule" style={{ left: 521, top: 234, width: 18, height: 2, background: v('curveB') }} />
-        <Txt x={547} y={238} size={13} color={v('fog')}>Önceki 14 gün</Txt>
-        <i className="rule" style={{ left: 663, top: 234, width: 18, height: 2.5, background: v('orange') }} />
-        <Txt x={689} y={238} size={13} color={v('fog')}>Seçili gün</Txt>
-      </> : <Legend x={521} y={237} count={ds.length} focus={focusName} warm={!!e && (h.kind !== 'device' || h.dev.id === e.deviceId)} />}
+      <Legend x={521} y={237} count={ds.length} focus={focusName} warm={!!e && (h.kind !== 'device' || h.dev.id === e.deviceId)} />
       {d && <Hit x={1300} y={210} w={46} h={46} label="Davranış profilini aç" onClick={() => ctx.go({ view: 'profile', id: d.id }, { slot: f?.k ?? null })}><Icon name="Maximize2" x={23} y={23} size={19} color={v('chartText')} /></Hit>}
       {h.kind === 'device' ? <div className="hero-swap" key={'d' + h.dev.id + ':' + h.k}>
         <Icon name="Crosshair" x={113} y={245} size={19} weight={2} color={v('mint')} />
