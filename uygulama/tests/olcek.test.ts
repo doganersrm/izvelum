@@ -1,5 +1,6 @@
 // Ölçek testi: 100 bilgisayarın 1 yıllık verisiyle veritabanı boyutu ve ekran hızları.
-// Bu test her güncellemede çalışır; sınırlar aşılırsa güncelleme sunucuya gitmez.
+// Doğruluk ve boyut her güncellemede denetlenir. Süre sınırları yalnız `npm run test:hiz` ile zorunludur: süre, sunucunun
+// donanımına ve o anki yüküne bağlıdır; yavaş bir sunucu bu yüzden güncellemesiz kalmamalı, orada yalnız uyarı yazılır.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -18,6 +19,8 @@ const db = openDatabase(file);
 const gen = generateScale(db, { devices: DEVICES, days: 395, detailDays: 31, flowsPerSlot: 15, dnsPerSlot: 5, now });
 test.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
 
+const strict = process.env.npm_lifecycle_event === 'test:hiz';
+const fast = (ok: boolean, message: string) => { if (strict) assert.ok(ok, message); else if (!ok) console.log(`# UYARI, yavaş: ${message}`); };
 const timed = async <T>(fn: () => Promise<T> | T): Promise<[T, number]> => { const t = performance.now(); const v = await fn(); return [v, performance.now() - t]; };
 const best = async (fn: () => Promise<unknown>) => { let m = Infinity; for (let i = 0; i < 3; i++) m = Math.min(m, (await timed(fn))[1]); return m; };
 
@@ -28,7 +31,7 @@ test(`${DEVICES} cihaz x 1 yıl: gece bakımı süresi dolan ayrıntıyı siler,
   assert.ok(r.deletedDetails > 0, 'süresi dolan ayrıntı silinmeli');
   assert.ok(r.compactedIntervals > 0, 'eski özetlerin akış listesi boşaltılmalı');
   assert.ok(r.rolledDays >= 1, 'dün özetlenmeli');
-  assert.ok(r.ms < 15_000, `gece bakımı ${r.ms} ms sürdü`);
+  fast(r.ms < 15_000, `gece bakımı ${r.ms} ms sürdü`);
   const again = runMaintenance(db, now);
   assert.equal(again.deletedDetails + again.compactedIntervals + again.deletedIntervals, 0, 'bakım ikinci kez boşuna iş yapmamalı');
 });
@@ -45,7 +48,7 @@ test(`${DEVICES} cihaz x 1 yıl: ekranlar ve veri alma hızlı kalır`, async ()
   const [warm, warmMs] = await timed(() => buildApp(db, { serveUi: false, dbPath: file })); await warm.close();
   const [app, startMs] = await timed(() => buildApp(db, { serveUi: false, dbPath: file }));
   try {
-    assert.ok(warmMs < 15_000 && startMs < 3_000, `açılış ${warmMs.toFixed(0)} / ${startMs.toFixed(0)} ms`);
+    fast(warmMs < 15_000 && startMs < 3_000, `açılış ${warmMs.toFixed(0)} / ${startMs.toFixed(0)} ms`);
     const admin = await client(app);
     assert.equal((await admin.call('POST', '/api/auth/setup', { ...ADMIN, setupToken: issueSetupToken(db) })).statusCode, 200);
     const times: Record<string, number> = {};
@@ -64,7 +67,7 @@ test(`${DEVICES} cihaz x 1 yıl: ekranlar ve veri alma hızlı kalır`, async ()
       assert.equal(r.statusCode, 200, r.body);
     });
     console.log('# süreler (ms): ' + Object.entries(times).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(', '));
-    for (const [k, v] of Object.entries(times)) assert.ok(v < (k === 'ajan verisi' ? 250 : 2_000), `${k} ${v.toFixed(0)} ms`);   // Güncelleme sırasında hizmet de çalışır: pay bırakıldı
+    for (const [k, v] of Object.entries(times)) fast(v < (k === 'ajan verisi' ? 250 : 2_000), `${k} ${v.toFixed(0)} ms`);   // Güncelleme sırasında hizmet de çalışır: pay bırakıldı
   } finally { await app.close(); }
 });
 

@@ -342,6 +342,19 @@ function Remove-OldVersions {
 }
 
 # ---------------------------------------------------------------- güncelleme
+# Başarısız sürüm: hazırlık (indirme, npm, derleme, test) geçici bir nedenle takılmış olabilir; 6 saat arayla en çok 3 kez denenir.
+# Açılmayıp geri dönülen sürüm kendiliğinden yeniden denenmez: her deneme hizmeti durdurur.
+function Add-Failure($state, [string]$sha, [bool]$retry) {
+  $n = if ($state.deneme -and $state.deneme.sha -eq $sha) { [int]$state.deneme.sayi + 1 } else { 1 }
+  $state.basarisiz = @(@($state.basarisiz) + $sha | Select-Object -Unique | Select-Object -Last 20)
+  $d = [pscustomobject]@{ sha = $sha; sayi = $n; son = (Get-Date).ToString('s'); tekrar = $retry }
+  $state | Add-Member -NotePropertyName deneme -NotePropertyValue $d -Force
+}
+function Test-Retry($state, [string]$sha) {
+  $d = $state.deneme
+  if (-not $d -or $d.sha -ne $sha -or -not $d.tekrar -or [int]$d.sayi -ge 3) { return $false }
+  ((Get-Date) - [datetime]$d.son).TotalHours -ge 6
+}
 # Ajan dosyası: GitHub Releases'ten indirilir, bilgisayarlar onu İzvelum'dan alır.
 #   kararlı kanal: ajan-v1.2.3 (v* etiketiyle birlikte yayınlanır)
 #   deneme kanalı: ayrıca ajan-deneme-v1.2.3 (main dalındaki her ajan değişikliği)
@@ -399,8 +412,9 @@ function Invoke-Update {
     if (-not $Quiet) { Write-Ok $state.sonSonuc }
     Save-Json $StateFile $state; return
   }
-  if (($state.basarisiz -contains $sha) -and -not $Zorla) {
-    $state.sonSonuc = "$($sha.Substring(0, 12)) daha önce başarısız oldu; yeni bir gönderim bekleniyor."; Save-Json $StateFile $state; return
+  if (($state.basarisiz -contains $sha) -and -not $Zorla -and -not (Test-Retry $state $sha)) {
+    $wait = $state.deneme -and $state.deneme.sha -eq $sha -and $state.deneme.tekrar -and [int]$state.deneme.sayi -lt 3
+    $state.sonSonuc = "$($target.ad) daha önce başarısız oldu; $(if ($wait) { '6 saat arayla yeniden denenecek' } else { 'yeni bir sürüm bekleniyor' }). Ayrıntı: $UpdLog"; Save-Json $StateFile $state; return
   }
 
   $id = $sha.Substring(0, 12)
@@ -428,7 +442,7 @@ function Invoke-Update {
   } catch {
     $msg = $_.Exception.Message
     Remove-Tree $dir
-    $state.basarisiz = @(@($state.basarisiz) + $sha | Select-Object -Unique | Select-Object -Last 20)
+    Add-Failure $state $sha $true
     $state.sonSonuc = "$id hazırlanamadı, çalışan sürüm korundu: $msg"; Save-Json $StateFile $state
     throw "Yeni sürüm hazırlanamadı, çalışan sürüm değişmedi. $msg"
   }
@@ -455,7 +469,7 @@ function Invoke-Update {
   Restore-Db $backup
   Set-Current $old
   $back = Start-Izvelum 60
-  $state.basarisiz = @(@($state.basarisiz) + $sha | Select-Object -Unique | Select-Object -Last 20)
+  Add-Failure $state $sha $false
   $state.sonSonuc = "$id açılmadı, eski sürüme dönüldü$(if (-not $back) { ' (eski sürüm de yanıt vermiyor!)' })."; Save-Json $StateFile $state
   throw $state.sonSonuc
 }
