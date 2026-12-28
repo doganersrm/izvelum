@@ -3,6 +3,7 @@
 //!   kaldir [--veriyi-sil]                                                         Kaldırır (yönetici)
 //!   durum                                                                         Durumu gösterir
 //!   dene [--sure 70]                                                              ETW'yi önde çalıştırıp özetleri yazar (yönetici)
+//!   sina --ayar C:\...\ayar.json                                                   Sunucu bağlantısını sınar (güncellemeden önce ajan çağırır)
 //!   servis                                                                        Hizmet giriş noktası (Windows çağırır)
 #[cfg(windows)]
 fn main() {
@@ -19,6 +20,7 @@ fn main() {
         Some("kaldir") => win::service::uninstall(flag("--veriyi-sil")),
         Some("durum") => Ok(win::service::status_text()),
         Some("dene") => win::trial::run(opt("--sure").and_then(|s| s.parse().ok()).unwrap_or(70)),
+        Some("sina") => opt("--ayar").ok_or_else(|| "Kullanım: izvelum-ajan sina --ayar AYAR_DOSYASI".into()).and_then(|p| win::update::self_test(p.as_ref())),
         Some("--version") | Some("surum") => Ok(format!("izvelum-ajan {}", izvelum_agent::VERSION)),
         _ => Err(format!("İzvelum ajanı {}\n\nKomutlar:\n  kur --sunucu https://SUNUCU:4310 --parmakizi PARMAK_İZİ --anahtar KURULUM_ANAHTARI\n  kaldir [--veriyi-sil]\n  durum\n  dene [--sure 70]", izvelum_agent::VERSION)),
     };

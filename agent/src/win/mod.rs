@@ -5,3 +5,4 @@ pub mod http;
 pub mod service;
 pub mod sys;
 pub mod trial;
+pub mod update;

@@ -35,6 +35,7 @@ export function agentBinary(path: string): AgentBinary {
  * değişkenlerini ve sertifika denetimini kurup bunu indirir. Yalnız ASCII: WebClient sistem kod sayfasıyla okur.
  * Ajan kurulu, dosyası sunucudakiyle aynı ve aynı sunucuya bağlıysa hiçbir şey yapmaz. Dosya farklıysa yenisini kurar;
  * sunucu adresi ya da parmak izi değiştiyse (yeni sunucuya taşıma) ajan yeniden kaydolur.
+ * Ajanın kendi güncellemesinde vazgeçtiği dosya (geri dönülen ya da daha eski sürüm) GPO ile yeniden kurulmaz.
  */
 export const INSTALL_PS1 = [
   "$ErrorActionPreference = 'Stop'",
@@ -49,6 +50,12 @@ export const INSTALL_PS1 = [
   "if ($same -and $svc -and (Test-Path $exe) -and (Get-FileHash $exe -Algorithm SHA256).Hash -eq $want) {",
   "  if ($svc.Status -ne 'Running') { Start-Service IzvelumAjan }",
   "  Write-Output 'Izvelum ajani kurulu ve guncel.'; return",
+  "}",
+  "$skip = $false; $uf = Join-Path $env:ProgramData 'IzvelumAjan\\guncelleme.json'",
+  "if (Test-Path $uf) { try { $skip = @((Get-Content $uf -Raw | ConvertFrom-Json).skipped) -contains $want } catch { } }",
+  "if ($same -and $svc -and $skip -and (Test-Path $exe)) {",
+  "  if ($svc.Status -ne 'Running') { Start-Service IzvelumAjan }",
+  "  Write-Output 'Izvelum ajani calisiyor. Sunucudaki surum bu bilgisayarda daha once denendi ya da daha eski; gecilmedi.'; return",
   "}",
   "$tmp = Join-Path $env:TEMP ('izvelum-ajan-' + [guid]::NewGuid().ToString('N') + '.exe')",
   "try {",

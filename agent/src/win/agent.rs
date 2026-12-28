@@ -10,7 +10,9 @@ use crate::protocol::{EnrollBody, EnrollResponse, TelemetryBody, MAX_WINDOWS_PER
 use crate::queue::{gzip, DiskQueue};
 use super::etw::Etw;
 use super::http::Client;
+use crate::update::{Files, TRIAL};
 use super::sys::{self, ProcessNames};
+use super::update::{self, Outcome};
 
 const QUEUE_LIMIT: u64 = 50 * 1024 * 1024;
 
@@ -52,6 +54,19 @@ pub fn enroll(paths: &Paths, s: &mut Settings, st: &mut State, log: &Log) -> Res
     Ok(())
 }
 
+/// `Updated`: exe değişti, hizmet yeni sürümle yeniden başlamalı.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Exit { Stopped, Updated }
+
+/// İlk denetim ve aralık. Bütün bilgisayarlar aynı anda indirmesin diye ilk denetim makineye göre 5-35 dakikaya yayılır.
+fn update_schedule(setting: Option<u64>, machine: &str) -> Option<(Duration, Duration)> {
+    match setting {
+        Some(0) => None,
+        Some(n) => { let d = Duration::from_secs(n.max(10)); Some((d, d)) }
+        None => { let spread = machine.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b.into())) % 1800; Some((Duration::from_secs(300 + spread), Duration::from_secs(3600))) }
+    }
+}
+
 enum Sent { Ok, Empty, Revoked, Retry(String) }
 
 fn send_batch(paths: &Paths, s: &Settings, st: &mut State, q: &DiskQueue, host: &str, os: &str) -> Sent {
@@ -88,8 +103,9 @@ fn probe(s: &Settings, st: &mut State) -> bool {
     matches!(c.post("/api/agent/v1/telemetry", &json, false, Some(&key)), Ok(r) if r.status == 200) && { st.seq += 1; true }
 }
 
-/// Hizmet döngüsü. `stop` true dönünce temiz kapanır.
-pub fn run(paths: &Paths, stop: &dyn Fn(Duration) -> bool, log: &Log) -> Result<(), String> {
+/// Hizmet döngüsü. `stop` true dönünce temiz kapanır. `trial`: yeni kurulan sürüm deneniyor; ETW açılmazsa beklemeden
+/// hata döner (hizmet yeniden başlar, tekrarlarsa eski sürüme dönülür).
+pub fn run(paths: &Paths, files: &Files, mut trial: bool, stop: &dyn Fn(Duration) -> bool, log: &Log) -> Result<Exit, String> {
     let mut s: Settings = config::load(&paths.settings()).map_err(|e| format!("Ayar dosyası okunamadı ({}): {e}", paths.settings().display()))?;
     let mut st: State = config::load(&paths.state()).unwrap_or_default();
     let q = DiskQueue::open(paths.queue(), QUEUE_LIMIT).map_err(|e| e.to_string())?;
@@ -103,7 +119,26 @@ pub fn run(paths: &Paths, stop: &dyn Fn(Duration) -> bool, log: &Log) -> Result<
     let mut next_send = Instant::now() + Duration::from_secs(60);
     let mut backoff = Duration::from_secs(60);
     let mut last_err = String::new();
+    let schedule = update_schedule(s.update_sec, &sys::machine_id());
+    let confirm_at = Instant::now() + schedule.map_or(TRIAL, |(_, every)| every.min(TRIAL));
+    let mut next_update = schedule.map(|(first, _)| Instant::now() + first);
+    let mut last_update_err = String::new();
+    let mut exit = Exit::Stopped;
     loop {
+        // ETW'den önce: ETW'si açılmayan bir sürüm de yenisine geçebilsin. Deneme bitmeden yeni sürüme bakılmaz.
+        if !trial && next_update.is_some_and(|t| Instant::now() >= t) {
+            next_update = schedule.map(|(_, every)| Instant::now() + every);
+            match client(&s).and_then(|c| update::check(files, &c, &paths.settings())) {
+                Ok(Outcome::Current) => last_update_err.clear(),
+                Ok(Outcome::Older(v)) => log.info(&format!("Sunucudaki ajan ({v}) çalışandan eski; geçilmedi.")),
+                Ok(Outcome::Installed(v)) => { log.info(&format!("Yeni sürüm kuruldu ({v}); hizmet yeniden başlıyor.")); exit = Exit::Updated; break; }
+                Err(e) => if e != last_update_err { log.info(&format!("Güncelleme denetlenemedi, sonra denenecek: {e}")); last_update_err = e; }
+            }
+        }
+        if trial && Instant::now() >= confirm_at && (etw.is_some() || st.revoked) {
+            match files.confirm() { Ok(()) => log.info(&format!("Sürüm {} onaylandı.", crate::VERSION)), Err(e) => log.info(&format!("Güncelleme durumu yazılamadı: {e}")) }
+            trial = false;
+        }
         if st.agent_key.is_none() && Instant::now() >= next_enroll {
             match enroll(paths, &mut s, &mut st, log) {
                 Ok(()) => backoff = Duration::from_secs(60),
@@ -114,6 +149,7 @@ pub fn run(paths: &Paths, stop: &dyn Fn(Duration) -> bool, log: &Log) -> Result<
         if !st.revoked && etw.is_none() {
             match Etw::start(agg.clone(), names.clone()) {
                 Ok(e) => { log.info("ETW dinleyicisi çalışıyor."); etw = Some(e); }
+                Err(e) if trial => return Err(e),
                 Err(e) => { log.info(&e); if stop(Duration::from_secs(30)) { break; } continue; }
             }
         }
@@ -153,5 +189,19 @@ pub fn run(paths: &Paths, stop: &dyn Fn(Duration) -> bool, log: &Log) -> Result<
     let _ = q.push(&rest);
     let _ = config::save(&paths.state(), &st);
     log.info("İzvelum ajanı durdu.");
-    Ok(())
+    Ok(exit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn guncelleme_araligi() {
+        assert_eq!(update_schedule(Some(0), "x"), None);
+        assert_eq!(update_schedule(Some(20), "x"), Some((Duration::from_secs(20), Duration::from_secs(20))));
+        for m in ["a", "6f9619ff-8b86-d011-b42d-00c04fc964ff", ""] {
+            let (first, every) = update_schedule(None, m).unwrap();
+            assert!((300..2100).contains(&first.as_secs()) && every.as_secs() == 3600);
+        }
+    }
 }

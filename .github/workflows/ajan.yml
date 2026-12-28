@@ -1,15 +1,20 @@
-# İzvelum ajanını Windows'ta derler, test eder ve sürümü GitHub Releases'e koyar.
-# agent/ klasöründe bir değişiklik main'e gelince ya da elle (Actions → Run workflow) çalışır.
+# İzvelum ajanını Windows'ta derler, gerçek hizmet olarak dener ve GitHub Releases'e koyar.
+#   main dalında agent/ değişikliği (ya da elle: Actions → Run workflow) → ajan-deneme-v<sürüm>: yalnız deneme kanalı alır
+#   v* etiketi (İzvelum sürümü)                                          → ajan-v<sürüm>: herkes alır, sonradan değiştirilmez
+# Bilgisayarlar daha eski sürüme geçmez: ajan değişince agent/Cargo.toml içindeki sürümü yükselt.
 name: ajan
 
 on:
   push:
     branches: [main]
-    paths: ['agent/**', '.github/workflows/ajan.yml']
+    paths: ['agent/**', '.github/workflows/ajan.yml']   # Etiketlere uygulanmaz.
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency: ajan-${{ github.ref }}
 
 jobs:
   windows:
@@ -20,6 +25,7 @@ jobs:
         working-directory: agent
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: actions/cache@v4
@@ -60,6 +66,12 @@ jobs:
           ver=$(./target/release/izvelum-ajan.exe surum | awk '{print $2}')
           echo "ver=$ver" >> "$GITHUB_OUTPUT"
           sha256sum target/release/izvelum-ajan.exe | awk '{print $1}' > target/release/izvelum-ajan.exe.sha256
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Hizmet denemesi (kurulum, kendini güncelleme, geri dönüş)
+        run: |
+          npm ci --prefix ../uygulama --no-audit --no-fund
+          node deneme/hizmet.ts target/release/izvelum-ajan.exe
       - uses: actions/upload-artifact@v4
         with:
           name: izvelum-ajan-${{ steps.v.outputs.ver }}
@@ -70,11 +82,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="ajan-v${{ steps.v.outputs.ver }}"
+          ver="${{ steps.v.outputs.ver }}"
           files="target/release/izvelum-ajan.exe target/release/izvelum-ajan.exe.sha256"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" $files --clobber
+          notes="Windows ajanı. Kurulum için README.md dosyasındaki Windows ajanı bölümüne bak. Commit: $GITHUB_SHA"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="ajan-v$ver"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              # Yayınlanmış ajan değiştirilmez. Kod değiştiyse sürüm de yükselmiş olmalı.
+              if git diff --quiet "refs/tags/$tag" HEAD -- src Cargo.toml Cargo.lock; then echo "$tag zaten yayında."; exit 0; fi
+              echo "::error::agent/ değişmiş ama $tag zaten yayında. agent/Cargo.toml içindeki sürümü yükselt."; exit 1
+            fi
+            gh release create "$tag" $files --target "$GITHUB_SHA" --title "İzvelum ajanı $ver" --notes "$notes"
           else
-            gh release create "$tag" $files --title "İzvelum ajanı ${{ steps.v.outputs.ver }}" \
-              --notes "Windows ajanı. Kurulum için README.md dosyasındaki Windows ajanı bölümüne bak. Commit: ${{ github.sha }}"
+            tag="ajan-deneme-v$ver"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" $files --clobber
+              gh release edit "$tag" --notes "$notes"
+            else
+              gh release create "$tag" $files --prerelease --target "$GITHUB_SHA" --title "İzvelum ajanı $ver (deneme)" --notes "$notes"
+            fi
           fi

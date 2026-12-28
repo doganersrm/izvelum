@@ -13,7 +13,8 @@ use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::config::{self, parse_fingerprint, parse_server, Paths, Settings, State};
-use super::agent::{self, Log};
+use crate::update::{Files, Start};
+use super::agent::{self, Exit, Log};
 
 pub const NAME: &str = "IzvelumAjan";
 const DISPLAY: &str = "İzvelum Ajanı";
@@ -21,6 +22,7 @@ const DISPLAY: &str = "İzvelum Ajanı";
 pub fn program_dir() -> PathBuf { PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("IzvelumAjan") }
 pub fn data_dir() -> PathBuf { PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join("IzvelumAjan") }
 pub fn installed_exe() -> PathBuf { program_dir().join("izvelum-ajan.exe") }
+fn update_files() -> Files { Files::new(&program_dir(), &data_dir()) }
 
 define_windows_service!(ffi_service_main, service_main);
 
@@ -40,13 +42,21 @@ fn service_main(_args: Vec<OsString>) {
         controls_accepted: accept, exit_code: ServiceExitCode::Win32(0), checkpoint: 0, wait_hint: Duration::from_secs(10), process_id: None }); };
     set(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN);
     let stop = |d: Duration| !matches!(rx.recv_timeout(d), Err(mpsc::RecvTimeoutError::Timeout));
-    if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent::run(&paths, &stop, &log))).unwrap_or_else(|_| Err("beklenmeyen hata (panic)".into())) {
-        log.info(&format!("Ajan hata ile durdu: {e}"));
-        let _ = status.set_service_status(ServiceStatus { service_type: ServiceType::OWN_PROCESS, current_state: ServiceState::Stopped,
-            controls_accepted: ServiceControlAccept::empty(), exit_code: ServiceExitCode::ServiceSpecific(1), checkpoint: 0, wait_hint: Duration::ZERO, process_id: None });
-        return;
+    // Sıfırdan farklı çıkış kodunda Windows hizmeti 1 dakika sonra yeniden başlatır (kurulumdaki kurtarma ayarı).
+    let restart = |code| { let _ = status.set_service_status(ServiceStatus { service_type: ServiceType::OWN_PROCESS, current_state: ServiceState::Stopped,
+        controls_accepted: ServiceControlAccept::empty(), exit_code: ServiceExitCode::ServiceSpecific(code), checkpoint: 0, wait_hint: Duration::ZERO, process_id: None }); };
+    let files = update_files();
+    let trial = match files.on_start() {
+        Ok(Start::Normal) => false,
+        Ok(Start::Trial(n)) => { log.info(&format!("Yeni sürüm {} deneniyor ({n}. açılış).", crate::VERSION)); true }
+        Ok(Start::RolledBack) => { log.info(&format!("Sürüm {} tutunamadı; önceki sürüme dönülüyor.", crate::VERSION)); return restart(2); }
+        Err(e) => { log.info(&format!("Güncelleme durumu okunamadı: {e}")); false }
+    };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent::run(&paths, &files, trial, &stop, &log))).unwrap_or_else(|_| Err("beklenmeyen hata (panic)".into())) {
+        Ok(Exit::Stopped) => { files.on_clean_stop(); set(ServiceState::Stopped, ServiceControlAccept::empty()); }
+        Ok(Exit::Updated) => restart(3),
+        Err(e) => { log.info(&format!("Ajan hata ile durdu: {e}")); restart(1); }
     }
-    set(ServiceState::Stopped, ServiceControlAccept::empty());
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -79,7 +89,7 @@ pub fn install(server: &str, fingerprint: &str, enrollment_key: Option<&str>) ->
         let key = enrollment_key.map(str::to_string).or_else(|| old.as_ref().and_then(|o| o.enrollment_key.clone()))
             .ok_or("İlk kurulumda --anahtar (İzvelum'da üretilen kurulum anahtarı) gerekli.")?;
         if server_changed && state.agent_key.is_some() { state = State::default(); config::save(&paths.state(), &state).map_err(|e| e.to_string())?; notes.push("sunucu değişti, yeniden kaydolunacak"); }
-        config::save(&paths.settings(), &Settings { server: server.trim_end_matches('/').into(), ca_fingerprint: fingerprint.into(), enrollment_key: Some(key) }).map_err(|e| e.to_string())?;
+        config::save(&paths.settings(), &Settings { server: server.trim_end_matches('/').into(), ca_fingerprint: fingerprint.into(), enrollment_key: Some(key), update_sec: old.as_ref().and_then(|o| o.update_sec) }).map_err(|e| e.to_string())?;
         notes.push("ayarlar yazıldı");
     }
 
@@ -91,6 +101,7 @@ pub fn install(server: &str, fingerprint: &str, enrollment_key: Option<&str>) ->
         if let Some(s) = &existing { let _ = s.stop(); wait_state(s, ServiceState::Stopped); }
         std::fs::create_dir_all(program_dir()).map_err(|e| e.to_string())?;
         std::fs::copy(&me, &target).map_err(|e| format!("Program kopyalanamadı: {e}"))?;
+        update_files().reset();
         notes.push("program kopyalandı");
     }
     let info = ServiceInfo { name: NAME.into(), display_name: DISPLAY.into(), service_type: ServiceType::OWN_PROCESS, start_type: ServiceStartType::AutoStart,

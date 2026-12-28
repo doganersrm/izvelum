@@ -39,7 +39,7 @@ Izvelum is a self-hosted network behavior analytics app for small IT and securit
 2. Open the address it prints: `https://<server>:4310`. To remove the browser warning, add the root certificate once from `http://<server>:4311`.
 3. Enter the setup password (shown on screen and in `C:\ProgramData\Izvelum\veri\kurulum-sifresi.txt`) and create the administrator account.
 
-**Updates:** the server checks GitHub every 10 minutes. The default **stable** channel only takes released `v*` versions; the **test** channel follows `main`. A new version is tested first and the database is backed up; if it fails to start, Izvelum rolls back on its own.
+**Updates:** the server checks GitHub every 10 minutes. The default **stable** channel only takes released `v*` versions; the **test** channel follows `main`. The Windows agent follows the same channel. A new version is tested first and the database is backed up; if it fails to start, Izvelum rolls back on its own.
 
 | Command (in `uygulama`) | What it does |
 |---|---|
@@ -56,7 +56,7 @@ Uninstall with **Kaldir.cmd**. For Linux see `uygulama/scripts/izvelum.service`.
 2. **One computer:** run line 1 in an administrator PowerShell.
 3. **All computers:** GPO → Computer Configuration → Preferences → Scheduled Tasks → **Immediate Task**; user `NT AUTHORITY\System`, highest privileges; action `powershell.exe` with line 2 as arguments.
 
-The agent updates itself from the server. It is not code-signed yet; if antivirus complains, add an exclusion for `C:\Program Files\IzvelumAjan\izvelum-ajan.exe`.
+The agent (0.3.0 and later) checks the server hourly and updates itself. A new version is tested first and rolled back if it repeatedly fails to start. For older agents installed by hand, run line 1 once more; GPO installs move over on their own. The agent is not code-signed yet; if antivirus complains, add an exclusion for `C:\Program Files\IzvelumAjan\izvelum-ajan.exe`.
 
 **Collects:** computer name and IP, the program making the connection, remote address, port, domain, bytes sent and received.
 **Never collects:** content, full URLs, user names, screen, keyboard. Data only goes to the organization's own server.

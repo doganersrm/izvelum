@@ -15,6 +15,9 @@ pub struct Settings {
     /// Yalnız ilk kayıt için; kayıttan sonra silinir.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub enrollment_key: Option<String>,
+    /// Güncelleme denetimi aralığı (saniye). Yoksa saatte bir; 0 kapatır.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub update_sec: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]

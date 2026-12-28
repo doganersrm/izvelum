@@ -39,7 +39,7 @@
 2. Ekranda çıkan adresi aç: `https://<sunucu>:4310`. Tarayıcı uyarısını kaldırmak için `http://<sunucu>:4311` sayfasından kök sertifikayı bir kez ekle.
 3. Kurulum şifresini gir (ekranda ve `C:\ProgramData\Izvelum\veri\kurulum-sifresi.txt` içinde), yönetici hesabını oluştur.
 
-**Güncelleme:** sunucu 10 dakikada bir GitHub'ı denetler. Varsayılan **kararlı** kanal yalnız yayınlanmış `v*` sürümlerini alır; **deneme** kanalı `main` dalını izler. Yeni sürüm önce test edilir, veritabanı yedeklenir; açılmazsa eskisine kendiliğinden dönülür.
+**Güncelleme:** sunucu 10 dakikada bir GitHub'ı denetler. Varsayılan **kararlı** kanal yalnız yayınlanmış `v*` sürümlerini alır; **deneme** kanalı `main` dalını izler. Windows ajanı da aynı kanalı izler. Yeni sürüm önce test edilir, veritabanı yedeklenir; açılmazsa eskisine kendiliğinden dönülür.
 
 | Komut (`uygulama` klasöründe) | Ne yapar |
 |---|---|
@@ -56,7 +56,7 @@ Kaldırmak için **Kaldir.cmd**. Linux için `uygulama/scripts/izvelum.service`.
 2. **Tek bilgisayar:** 1. satırı yönetici PowerShell'de çalıştır.
 3. **Tüm bilgisayarlar:** GPO → Bilgisayar Yapılandırması → Tercihler → Zamanlanmış Görevler → **Hemen Çalışan Görev**; kullanıcı `NT AUTHORITY\System`, en yüksek ayrıcalık; eylem `powershell.exe`, bağımsız değişken 2. satır.
 
-Ajan kendini sunucudan günceller. Kod imzasızdır; antivirüs uyarırsa `C:\Program Files\IzvelumAjan\izvelum-ajan.exe` için istisna tanımla.
+Ajan (0.3.0 ve sonrası) saatte bir sunucuya bakar ve kendini günceller. Yeni sürüm önce sınanır; üst üste açılamazsa eskisine dönülür. Tek bilgisayara elle kurulmuş daha eski ajanlarda 1. satırı bir kez daha çalıştır; GPO ile kurulanlar kendiliğinden geçer. Kod imzasızdır; antivirüs uyarırsa `C:\Program Files\IzvelumAjan\izvelum-ajan.exe` için istisna tanımla.
 
 **Toplar:** bilgisayar adı ve IP, bağlantı kuran program, uzak adres, port, alan adı, gönderilen ve alınan bayt.
 **Toplamaz:** içerik, tam URL, kullanıcı adı, ekran, klavye. Veri yalnız kurumun kendi sunucusuna gider.

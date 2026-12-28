@@ -9,7 +9,7 @@ fn main() {
     let paths = Paths::new(&a[3]);
     std::fs::create_dir_all(&paths.root).unwrap();
     let log = Log::new(paths.log(), true);
-    let mut s = Settings { server: a[0].clone(), ca_fingerprint: a[1].clone(), enrollment_key: Some(a[2].clone()) };
+    let mut s = Settings { server: a[0].clone(), ca_fingerprint: a[1].clone(), enrollment_key: Some(a[2].clone()), update_sec: None };
     let mut st = State::default();
     enroll(&paths, &mut s, &mut st, &log).expect("kayıt");
     assert!(s.enrollment_key.is_none(), "kurulum anahtarı silinmeli");

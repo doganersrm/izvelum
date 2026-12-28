@@ -19,6 +19,7 @@
   Güncelleme kanalı:
     kararlı  Yalnız yayınlanmış sürümler: GitHub'daki en yüksek v* etiketi (ör. v0.2.0). Yeni kurulumlar.
     deneme   main dalındaki her değişiklik. Geliştirme ve deneme sunucusu için.
+  Windows ajanı da aynı kanalı izler: kararlı kanal yalnız ajan-v*, deneme kanalı ayrıca ajan-deneme-v* yayınlarını alır.
   Değiştirmek: izvelum.ps1 kanal-kararli  |  izvelum.ps1 kanal-deneme
   Kararlı kanal hiçbir zaman çalışan sürümden daha eski bir koda dönmez (veritabanı geriye uyumlu olmayabilir).
 .EXAMPLE
@@ -341,12 +342,25 @@ function Remove-OldVersions {
 }
 
 # ---------------------------------------------------------------- güncelleme
-# Ajan dosyası: GitHub Releases'teki en son ajan-v* sürümünden indirilir, bilgisayarlar onu İzvelum'dan alır.
+# Ajan dosyası: GitHub Releases'ten indirilir, bilgisayarlar onu İzvelum'dan alır.
+#   kararlı kanal: ajan-v1.2.3 (v* etiketiyle birlikte yayınlanır)
+#   deneme kanalı: ayrıca ajan-deneme-v1.2.3 (main dalındaki her ajan değişikliği)
+function Select-AgentRelease($list, [string]$kanal) {
+  $best = $null; $bestV = $null
+  foreach ($r in @($list)) {
+    if ($r.draft -or $r.tag_name -notmatch '^ajan-(deneme-)?v(\d+\.\d+\.\d+)$') { continue }
+    $test = [bool]$Matches[1]; $v = [version]$Matches[2]
+    if ($kanal -ne 'deneme' -and ($test -or $r.prerelease)) { continue }
+    # Aynı sürümün iki yayını varsa deneme kanalı main'deki derlemeyi alır.
+    if (-not $bestV -or $v -gt $bestV -or ($v -eq $bestV -and $test)) { $best = $r; $bestV = $v }
+  }
+  $best
+}
 function Update-AgentBinary($conf, [string]$key, $state) {
   try {
-    $list = Invoke-GitHub "https://api.github.com/repos/$($conf.depo)/releases?per_page=30" $key 'application/vnd.github+json' $null | ConvertFrom-Json
-    $rel = @($list | Where-Object { -not $_.draft -and $_.tag_name -like 'ajan-v*' } | Sort-Object { [datetime]$_.published_at } -Descending) | Select-Object -First 1
-    if (-not $rel) { $state.ajan = 'GitHub Releases içinde ajan sürümü yok.'; return }
+    $list = Invoke-GitHub "https://api.github.com/repos/$($conf.depo)/releases?per_page=100" $key 'application/vnd.github+json' $null | ConvertFrom-Json
+    $rel = Select-AgentRelease $list $conf.kanal
+    if (-not $rel) { $state.ajan = 'GitHub Releases içinde bu kanala uygun ajan sürümü yok.'; return }
     $exeAsset = @($rel.assets | Where-Object { $_.name -eq 'izvelum-ajan.exe' })[0]
     $shaAsset = @($rel.assets | Where-Object { $_.name -eq 'izvelum-ajan.exe.sha256' })[0]
     if (-not $exeAsset -or -not $shaAsset) { $state.ajan = "$($rel.tag_name) içinde izvelum-ajan.exe ya da .sha256 yok."; return }
@@ -360,7 +374,7 @@ function Update-AgentBinary($conf, [string]$key, $state) {
     if ((Get-FileHash $tmp -Algorithm SHA256).Hash -ne $want) { Remove-Item $tmp -Force; throw 'İndirilen ajan dosyasının SHA-256 değeri tutmadı.' }
     Move-Item $tmp $target -Force
     $state.ajan = "$($rel.tag_name) indirildi."
-    Write-Ok "Ajan dosyası güncellendi: $($rel.tag_name). Bilgisayarlar bir sonraki denetimde yeni sürüme geçer."
+    Write-Ok "Ajan dosyası güncellendi: $($rel.tag_name). Bilgisayarlar bir saat içinde kendiliğinden geçer."
   } catch { $state.ajan = "Ajan dosyası alınamadı: $($_.Exception.Message)"; Write-Warn $state.ajan }
 }
 

@@ -39,6 +39,15 @@ impl Client {
     }
 
     pub fn post(&self, path: &str, body: &[u8], gzip: bool, auth: Option<&str>) -> io::Result<Response> {
+        let mut extra = format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len());
+        if gzip { extra.push_str("Content-Encoding: gzip\r\n"); }
+        if let Some(a) = auth { extra.push_str(&format!("Authorization: Bearer {a}\r\n")); }
+        self.send("POST", path, &extra, body, 2 * 1024 * 1024)
+    }
+    /// `limit`: kabul edilen en büyük yanıt (bayt).
+    pub fn get(&self, path: &str, limit: usize) -> io::Result<Response> { self.send("GET", path, "", &[], limit) }
+
+    fn send(&self, method: &str, path: &str, extra: &str, body: &[u8], limit: usize) -> io::Result<Response> {
         let addr = (self.host.as_str(), self.port).to_socket_addrs()?.next().ok_or_else(|| io::Error::other("sunucu adresi çözülemedi"))?;
         let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
         tcp.set_read_timeout(Some(Duration::from_secs(60)))?;
@@ -52,11 +61,8 @@ impl Client {
             HandshakeError::Failure(e) => e,
             HandshakeError::Interrupted(_) => io::Error::other("TLS el sıkışması yarıda kaldı"),
         })?;
-        let mut head = format!("POST {path} HTTP/1.1\r\nHost: {}\r\nUser-Agent: izvelum-ajan/{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
-            self.host_header(), crate::VERSION, body.len());
-        if gzip { head.push_str("Content-Encoding: gzip\r\n"); }
-        if let Some(a) = auth { head.push_str(&format!("Authorization: Bearer {a}\r\n")); }
-        head.push_str("\r\n");
+        let head = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nUser-Agent: izvelum-ajan/{}\r\n{extra}Connection: close\r\n\r\n",
+            self.host_header(), crate::VERSION);
         tls.write_all(head.as_bytes())?;
         tls.write_all(body)?;
         tls.flush()?;
@@ -65,7 +71,7 @@ impl Client {
         loop {
             match tls.read(&mut buf) {
                 Ok(0) => break,
-                Ok(n) => { raw.extend_from_slice(&buf[..n]); if raw.len() > 2 * 1024 * 1024 { return Err(io::Error::other("yanıt çok büyük")); } }
+                Ok(n) => { raw.extend_from_slice(&buf[..n]); if raw.len() > limit + 64 * 1024 { return Err(io::Error::other("yanıt çok büyük")); } }
                 Err(e) if e.kind() == io::ErrorKind::ConnectionAborted || e.kind() == io::ErrorKind::UnexpectedEof => break,
                 Err(e) => return Err(e),
             }

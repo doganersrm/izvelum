@@ -37,6 +37,9 @@ test('kurulum betiği ve ajan dosyası oturumsuz indirilir, özet tutar', async 
   // Sunucu ya da parmak izi değiştiyse (yeni sunucuya taşıma) 'güncel' denip geçilmez.
   assert.match(ps.body, /\$cfg\.server -eq \$s\.TrimEnd\('\/'\) -and \$cfg\.caFingerprint -eq \$f/);
   assert.match(ps.body, /if \(\$same -and \$svc/);
+  // Ajanın geri döndüğü sürüm GPO ile yeniden kurulmaz.
+  assert.match(ps.body, /IzvelumAjan\\guncelleme\.json/);
+  assert.match(ps.body, /if \(\$same -and \$svc -and \$skip/);
   assert.equal((await get('/api/agent/v1/ajan.sha256')).body, want);
   const bin = await get('/api/agent/v1/ajan.exe');
   assert.equal(bin.statusCode, 200);
