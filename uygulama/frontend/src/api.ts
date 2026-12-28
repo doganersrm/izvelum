@@ -1,6 +1,6 @@
 // Sunucu istemcisi. Oturum HttpOnly çerezdedir; yazma isteklerinde CSRF belirteci gönderilir.
 import type {
-  DashboardResponse, IntervalsResponse, TrafficResponse, ReportResponse, AuthState, Me, AccountSummary, DeviceGroup, AlertRule, AlertKind, AlertParams, Severity, NoticesResponse, Role, NetConfig, NetState, NetApply
+  DashboardResponse, IntervalsResponse, CalendarResponse, TrafficResponse, ReportResponse, AuthState, Me, AccountSummary, DeviceGroup, AlertRule, AlertKind, AlertParams, Severity, NoticesResponse, Role, NetConfig, NetState, NetApply
 } from '../../shared/contracts.ts';
 
 export class ApiError extends Error {
@@ -34,11 +34,15 @@ async function call<T>(method: string, url: string, body?: unknown, retry = true
 
 export const reports = (days: 7 | 30) => call<ReportResponse>('GET', `/api/reports?days=${days}`);
 export const dashboard = () => call<DashboardResponse>('GET', '/api/dashboard');
-export const intervals = () => call<IntervalsResponse>('GET', '/api/intervals');
+/** day (YYYY-AA-GG): seri o günle biter; verilmezse son gün. */
+export const intervals = (day?: string | null) => call<IntervalsResponse>('GET', '/api/intervals' + (day ? `?day=${day}` : ''));
+export const calendar = (month: string) => call<CalendarResponse>('GET', `/api/calendar?month=${month}`);
 export const traffic = (deviceId: number, from: string, to: string) =>
   call<TrafficResponse>('GET', `/api/devices/${deviceId}/traffic?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
 export const decide = (id: number, decision: string, note: string, expectedVersion: number) =>
   call<{ version: number }>('POST', `/api/anomalies/${id}/decisions`, { decision, note, expectedVersion });
+export const decideMany = (items: Array<{ id: number; expectedVersion: number }>, decision: string, note: string) =>
+  call<{ count: number }>('POST', '/api/anomalies/decisions', { items, decision, note });
 
 // Oturum
 export const authState = () => call<AuthState>('GET', '/api/auth/state');

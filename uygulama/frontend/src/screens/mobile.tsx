@@ -1,38 +1,35 @@
-// Mobil ekranlar (390 genişlik tasarım tuvali). Koordinatlar Izvelum.html mobileHome(), mobileList(), mobileDevice(), mobileIncident() ile aynıdır.
+// Mobil ekranlar (390 genişlik tasarım tuvali).
 import { useEffect, useMemo, useState } from 'react';
 import { useUi } from '../Stage.tsx';
 import type { AnomalySummary } from '../../../shared/contracts.ts';
 import { Panel, Wave, Dial, ScoreBar } from '../charts.tsx';
-import { Txt, Mono, Tag, Row, Span, Icon, Hit, Btn, Next, Line, IconBox, Severity, Num, v, textWidth } from '../ui.tsx';
-import { group, short, deviceIcon, reasons, volumeText, clock, dt, longDate, focusSlot, isActive, hero, target, type Dev } from '../model.ts';
+import { Txt, Mono, Tag, Row, Span, Icon, Hit, Btn, Next, Line, Box, IconBox, Severity, Num, v, textWidth } from '../ui.tsx';
+import { group, short, deviceIcon, reasons, volumeText, clock, dt, longDate, focusSlot, isActive, isClosed, dayOf, homeEvents, whenText, decidedText, eventMatches, inTab, peakSlot, hero, target, type Dev } from '../model.ts';
 import { togglePick, waveKeys, matches } from './desktop.tsx';
 import { MB } from '../engine/core.ts';
-import { useSlotServices, eventDay } from '../traffic.tsx';
+import { useSlotServices } from '../traffic.tsx';
 import { EventMap } from './eventmap.tsx';
-import { Layer, Title, Pager, Breadcrumb, page, type Ctx } from './common.tsx';
+import { Layer, Title, MobileToolbar, Pager, Breadcrumb, page, type Ctx } from './common.tsx';
 
 const trn = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 1 });
 
 function EventRow({ ctx, e, y }: { ctx: Ctx; e: AnomalySummary; y: number }) {
-  const d = ctx.device(e.deviceId);
-  return <div className="list-row">
-    <Hit x={16} y={y - 33} w={358} h={68} label={`${d.name} ${short(e)}`} onClick={() => ctx.go({ view: 'event', id: e.id })} className="row-hit" />
+  const d = ctx.device(e.deviceId), done = isClosed(e), list = ctx.route.view === 'events';
+  return <div className={'list-row' + (done ? ' closed' : '')}>
+    <Hit x={16} y={y - 33} w={358} h={68} label={`${d.name} ${short(e)}` + (done ? ` · ${e.status}` : '')} onClick={() => ctx.go({ view: 'event', id: e.id })} className="row-hit" />
+    {done && <Box x={10} y={y - 31} w={370} h={62} r={16} className="closed-frame" />}
     <IconBox kindIcon={deviceIcon(d)} x={18} y={y - 20} />
     <Txt x={70} y={y - 3} size={15.3} f="b" fit={190}>{d.name}</Txt><Txt x={70} y={y + 17} size={13} ls={-0.25} color={v('sub')} fit={190}>{short(e)}</Txt>
-    {ctx.route.view === 'events' ? <Txt x={344} y={y + 5} size={13} f="b" color={v('sub')} align="right">{e.status}</Txt> : <Severity priority={e.priority} score={e.score} x={267} y={y} />}
+    {list || done ? <><Txt x={344} y={y - 3} size={13} f="b" color={done ? v('sea') : v('sub')} align="right">{(done ? '✓ ' : '') + e.status}</Txt><Mono x={344} y={y + 16} size={11.5} align="right">{whenText(e)}</Mono></>
+      : <><Severity priority={e.priority} score={e.score} x={267} y={y - 5} /><Mono x={344} y={y + 16} size={11.5} align="right">{dayOf(e) === ctx.model.days[14] ? clock(e.k) : whenText(e)}</Mono></>}
     <Icon name="ChevronRight" x={362} y={y} size={17} color={v('sub')} className="row-arrow" />
     <Line x={18} y={y + 36.5} u={372} vv={y + 36.5} />
   </div>;
 }
 
-function ZonePick({ ctx, y }: { ctx: Ctx; y: number }) {
-  return <Hit x={236} y={y - 33} w={142} h={47} label={`Grup seç: ${ctx.zone}`} onClick={() => ctx.modal('zones')}>
-    <Txt x={112} y={33} size={13.5} f="b" color={v('sub')} align="right">{ctx.zone}</Txt><Icon name="ChevronDown" x={127} y={29} size={16} color={v('sub')} />
-  </Hit>;
-}
-
 export function MobileHome({ ctx }: { ctx: Ctx }) {
-  const ds = ctx.zoneDevices(), es = ctx.relevant().filter(isActive), e = es[0];
+  const ds = ctx.zoneDevices(), { list: es, top: e, older } = homeEvents(ctx.model, ctx.relevant()), live = ctx.model.live;
+  const queueTitle = live ? 'İnceleme sırası' : 'Günün olayları';
   const f = ctx.focus && (ctx.focus.id === null || ds.some((x) => x.id === ctx.focus!.id)) ? ctx.focus : null;
   const h = hero(ds, f, (id) => ctx.device(id));
   const d = h.kind === 'device' ? h.dev : e ? ctx.device(e.deviceId) : ds[0];
@@ -57,7 +54,7 @@ export function MobileHome({ ctx }: { ctx: Ctx }) {
   }, [es.length > 0, hold, motion, pick]);
   return <Layer>
     <Title a="Ağın" b="ritmi" x={18} y={153} size={34} />
-    <ZonePick ctx={ctx} y={149} />
+    <MobileToolbar ctx={ctx} />
     <section aria-label="Öne çıkan olay">
       <Panel x={16} y={176} w={358} h={400} r={24} />
       {ds.length > 0 && <Wave devices={ds} event={e ? { deviceId: e.deviceId, k: e.k } : null} sel={sel} x={37} y={356} w={316} h={113} stage={{ x: 18, y: 300, w: 354, h: 200 }}
@@ -88,18 +85,18 @@ export function MobileHome({ ctx }: { ctx: Ctx }) {
         <Btn x={36} y={510} w={318} h={46} label="Olayı incele" icon="ArrowUpRight" kind="orange" onClick={() => ctx.go({ view: 'event', id: e.id })} />
       </div> : <div className="hero-swap" key="quiet">
         <Icon name="Radio" x={46} y={207} size={16} color={v('mint')} />
-        <Mono x={63} y={211} size={11} ls={0.9} color={v('mint')}>{ctx.model.nowK === null ? 'SON GÜN  /  TÜM AĞ' : 'BUGÜN  /  CANLI'}</Mono>
+        <Mono x={63} y={211} size={11} ls={0.9} color={v('mint')}>{!live ? longDate(ctx.model.days[14]).toLocaleUpperCase('tr') : ctx.model.nowK === null ? 'SON GÜN  /  TÜM AĞ' : 'BUGÜN  /  CANLI'}</Mono>
         {big(total / MB, mb, 'MB gönderim')}
         <Txt x={37} y={300} size={14} f="b" ls={-0.25} color={v('chartText')} as="p">{`${senders} / ${ds.length} cihaz veri gönderdi.`}</Txt>
-        <Txt x={37} y={322} size={14} color={v('fog')} as="p">Açık olay yok.</Txt>
+        <Txt x={37} y={322} size={14} color={v('fog')} as="p">{older ? `Önceki günlerden ${older} olay bekliyor.` : live ? 'Açık olay yok.' : 'O gün olay yok.'}</Txt>
         <Btn x={36} y={510} w={318} h={46} label="Cihazlara git" icon="ArrowRight" kind="orange" onClick={() => ctx.go({ view: 'devices' })} />
       </div>}
     </section>
-    <section aria-label={slide ? 'En yoğunlar' : 'İnceleme sırası'} onFocus={(ev) => setHold((ev.target as HTMLElement).matches(':focus-visible'))} onBlur={() => setHold(false)}>
-      <Txt x={18} y={624} size={22} f="b" ls={-0.7} as="h2">{slide ? 'En yoğunlar' : 'İnceleme sırası'}</Txt>
+    <section aria-label={slide ? 'En yoğunlar' : queueTitle} onFocus={(ev) => setHold((ev.target as HTMLElement).matches(':focus-visible'))} onBlur={() => setHold(false)}>
+      <Txt x={18} y={624} size={22} f="b" ls={-0.7} as="h2">{slide ? 'En yoğunlar' : queueTitle}</Txt>
       {es.length > 0 && [0, 1].map((i) => <button key={i} type="button" className="circle-btn" aria-label={i ? 'Sonraki liste' : 'Önceki liste'} onClick={() => setSlide((x) => 1 - x)}
-        style={{ left: 18 + textWidth(slide ? 'En yoğunlar' : 'İnceleme sırası', 22, 'b') + 12 + i * 36, top: 601, width: 30, height: 30 }}><Icon name={i ? 'ChevronRight' : 'ChevronLeft'} size={15} /></button>)}
-      <Next x={370} y={621} label="Tümü" onClick={() => ctx.go({ view: slide ? 'devices' : 'events' })} />
+        style={{ left: 18 + textWidth(slide ? 'En yoğunlar' : queueTitle, 22, 'b') + 12 + i * 36, top: 601, width: 30, height: 30 }}><Icon name={i ? 'ChevronRight' : 'ChevronLeft'} size={15} /></button>)}
+      <Next x={370} y={621} label="Tümü" onClick={() => (slide ? ctx.go({ view: 'devices' }) : ctx.go({ view: 'events' }, live ? undefined : { filter: 'Tümü' }))} />
       <Line x={18} y={640.5} u={372} vv={640.5} />
       {slide ? <div className="hero-swap" key="busy">
       {busiest.map((x, j) => { const y = 676 + j * 73; return <div key={x.id} className="list-row">
@@ -110,29 +107,27 @@ export function MobileHome({ ctx }: { ctx: Ctx }) {
         <Icon name="ChevronRight" x={362} y={y} size={17} color={v('sub')} className="row-arrow" />
         <Line x={18} y={y + 36.5} u={372} vv={y + 36.5} />
       </div>; })}
-      {!busiest.length && <Txt x={18} y={683} size={15} color={v('sub')}>Bugün henüz gönderim yok.</Txt>}
+      {!busiest.length && <Txt x={18} y={683} size={15} color={v('sub')}>{live ? 'Bugün henüz gönderim yok.' : 'O gün gönderim yok.'}</Txt>}
       </div> : <div className="hero-swap" key="queue">
         {es.slice(0, 4).map((ev, j) => <EventRow key={ev.id} ctx={ctx} e={ev} y={676 + j * 73} />)}
       </div>}
     </section>
-    <footer><Mono x={18} y={973} className="pre">{`${ds.length} cihaz  /  ${es.length} açık olay`}</Mono><Txt x={372} y={973} size={13} color={v('sub')} align="right">{longDate(ctx.model.days[14])}</Txt></footer>
+    <footer><Mono x={18} y={973} className="pre">{`${ds.length} cihaz  /  ${es.filter(isActive).length} açık olay`}</Mono><Txt x={372} y={973} size={13} color={v('sub')} align="right">{longDate(ctx.model.days[14])}</Txt></footer>
   </Layer>;
 }
 
 export function MobileList({ ctx }: { ctx: Ctx }) {
   const devicesView = ctx.route.view === 'devices', [q, setQ] = useState('');
-  const list: Array<Dev | AnomalySummary> = devicesView ? ctx.zoneDevices().filter((d) => (ctx.filter === 'Tümü' || ctx.filter === group(d)) && matches(d, q)) : ctx.relevant().filter((e) => ctx.filter === 'Tümü' || ctx.filter === e.status);
+  const list: Array<Dev | AnomalySummary> = devicesView ? ctx.zoneDevices().filter((d) => (ctx.filter === 'Tümü' || ctx.filter === group(d)) && matches(d, q)) : ctx.listed().filter((e) => inTab(e, ctx.filter) && eventMatches(e, ctx.query));
   const { rows, pages } = page(list, 8, ctx.page);
   return <Layer>
     <Txt x={18} y={155} size={33} f="s" ls={-1} as="h1">{devicesView ? 'Cihazlar' : 'Olaylar'}</Txt>
-    <Hit x={238} y={112} w={142} h={48} label={`Grup seç: ${ctx.zone}`} onClick={() => ctx.modal('zones')}>
-      <Txt x={111} y={39} size={14} f="b" color={v('sub')} align="right">{ctx.zone}</Txt><Icon name="ChevronDown" x={126} y={35} size={16} color={v('sub')} />
-    </Hit>
-    <Btn x={18} y={181} w={184} h={44} label={ctx.filter} icon="ListFilter" kind="light" onClick={() => ctx.modal('filters')} />
-    {devicesView ? <label className="list-search" style={{ left: 212, top: 181, width: 160, height: 44 }}>
+    <MobileToolbar ctx={ctx} />
+    <Btn x={18} y={181} w={184} h={44} label={`${ctx.filter} (${list.length})`} icon="ListFilter" kind="light" onClick={() => ctx.modal('filters')} />
+    <label className="list-search" style={{ left: 212, top: 181, width: 160, height: 44 }}>
       <Icon name="Search" size={15} color={v('sub')} />
-      <input type="search" placeholder="Ara" aria-label="Cihazlarda ara" value={q} onChange={(e) => { setQ(e.target.value); ctx.setPage(0); }} />
-    </label> : <Mono x={372} y={207} size={13} align="right">{list.length + ' olay'}</Mono>}
+      <input type="search" placeholder="Ara" aria-label={devicesView ? 'Cihazlarda ara' : 'Olaylarda ara'} value={devicesView ? q : ctx.query} onChange={(e) => { if (devicesView) { setQ(e.target.value); ctx.setPage(0); } else ctx.setQuery(e.target.value); }} />
+    </label>
     <Line x={18} y={244.5} u={372} vv={244.5} />
     {rows.map((item, j) => {
       const y = 280 + 73 * j;
@@ -147,28 +142,31 @@ export function MobileList({ ctx }: { ctx: Ctx }) {
         <Line x={18} y={y + 36.5} u={372} vv={y + 36.5} />
       </div>;
     })}
-    {!list.length && <Txt x={18} y={296} size={16} color={v('sub')}>Bu filtrede kayıt yok.</Txt>}
+    {!list.length && <Txt x={18} y={296} size={16} color={v('sub')}>{!devicesView && ctx.filter === 'Açık' && !ctx.query ? 'Bekleyen açık olay yok.' : 'Bu filtrede kayıt yok.'}</Txt>}
     {pages > 1 && <Pager ctx={ctx} x={371} y={875} pages={pages} />}
     <Txt x={18} y={879} size={14} color={v('sub')}>{longDate(ctx.model.days[14])}</Txt>
   </Layer>;
 }
 
 export function MobileDevice({ ctx }: { ctx: Ctx }) {
-  const d = ctx.device(ctx.route.id), e = d.events[0], k = focusSlot(d, ctx.slot);
-  const sendK = d.send[k] ?? null, ref = d.levels[k] ?? null, ratioOk = sendK !== null && !!ref && !d.learning;
-  const services = useSlotServices(d.id, ctx.model.days[14], k);
+  const d = ctx.device(ctx.route.id), days = ctx.model.days, day = ctx.day, row = d.rows[day] ?? d.send, k = ctx.slot ?? (day === 14 ? focusSlot(d, null) : peakSlot(row));
+  const mine = ctx.model.events.filter((x) => x.deviceId === d.id), ofDay = mine.filter((x) => dayOf(x) === days[day]);
+  const e = ofDay.find(isActive) ?? ofDay[0] ?? mine.find(isActive);
+  const sendK = row[k] ?? null, ref = d.levels[k] ?? null, ratioOk = sendK !== null && !!ref && !d.learning;
+  const services = useSlotServices(d.id, days[day], k);
   return <Layer>
     <Breadcrumb label="Cihazlar" onClick={() => ctx.go({ view: 'devices' })} x={19} y={139} />
+    <MobileToolbar ctx={ctx} zones={false} />
     <Txt x={17} y={189} size={33} f="s" ls={-1.25} as="h1" fit={230}>{d.name}</Txt>
     <Mono x={371} y={186} align="right">{d.ip}</Mono>
     <section aria-labelledby="m-trace">
       <Panel x={16} y={217} w={358} h={419} r={23} />
-      <Dial dev={d} day={14} k={k} cx={195} cy={438} r={127} stage={{ x: 18, y: 262, w: 354, h: 352 }} label={`${d.name} cihazının 24 saatlik davranış izi. Bir saate dokunarak aralığı seç.`} onPick={(p) => ctx.setSlot(p.k)} />
+      <Dial dev={d} day={day} k={k} cx={195} cy={438} r={127} stage={{ x: 18, y: 262, w: 354, h: 352 }} label={`${d.name} cihazının 24 saatlik davranış izi. Bir saate dokunarak aralığı seç.`} onPick={(p) => ctx.setSlot(p.k)} />
       <Txt x={38} y={258} size={22} f="b" ls={-0.6} color={v('chartText')} as="h2" id="m-trace">Davranış izi</Txt>
       <Hit x={316} y={225} w={48} h={48} label="Davranış izini anla" onClick={() => ctx.modal('dialinfo')}><Icon name="Info" x={24} y={25} size={19} color={v('fog')} /></Hit>
       <Txt x={195} y={444} size={127 * 0.268} f="s" ls={-1.7} color={v('chartText')} align="center">{ratioOk ? <Num key={d.id} value={sendK! / ref!} format={(x) => trn(Math.round(x * 10) / 10) + '×'} /> : '—'}</Txt>
       <Txt x={195} y={438 + 127 * 0.19} size={127 * 0.078} color={v('fog')} align="center">{sendK === null ? 'Veri eksik' : d.learning ? 'Öğreniyor' : 'Olağana göre'}</Txt>
-      <Txt x={195} y={609} size={14} color={v('fog')} align="center" className="pre">{`${Math.max(d.counts[k] ?? 0, d.dataDays)} gün geçmiş   /   ${longDate(ctx.model.days[14])}`}</Txt>
+      <Txt x={195} y={609} size={14} color={v('fog')} align="center" className="pre">{`${Math.max(d.counts[k] ?? 0, d.dataDays)} gün geçmiş   /   ${longDate(days[day])}`}</Txt>
     </section>
     <Txt x={18} y={689} size={18} f="b" as="h3">Seçili aralık</Txt><Mono x={132} y={688} size={13}>{clock(k) + '–' + clock(k + 1)}</Mono>
     {[0, 1].map((j) => <button key={j} type="button" className="circle-btn" aria-label={j ? 'Sonraki aralık' : 'Önceki aralık'} onClick={() => ctx.setSlot((96 + k + (j ? 1 : -1)) % 96)} style={{ left: 303 + j * 47 - 20, top: 662, width: 40, height: 40 }}><Icon name={j ? 'ChevronRight' : 'ChevronLeft'} size={18} /></button>)}
@@ -177,7 +175,7 @@ export function MobileDevice({ ctx }: { ctx: Ctx }) {
     <Txt x={18} y={797} size={29} f="s">{sendK === null ? 'Veri yok' : <Num value={sendK / MB} format={(x) => trn(Math.round(x)) + ' MB'} duration={600} />}</Txt>
     <Txt x={208} y={797} size={29} f="s">{d.learning ? 'Veri az' : ref === null ? 'Veri yok' : <Num value={ref / MB} format={(x) => trn(Math.round(x)) + ' MB'} duration={600} />}</Txt>
     {e && <Btn x={18} y={845} w={173} h={48} label="Olayı incele" icon="ArrowUpRight" kind="dark" onClick={() => ctx.go({ view: 'event', id: e.id })} />}
-    <Btn x={e ? 199 : 18} y={845} w={e ? 173 : 354} h={48} label="Bağlantılar" icon="ArrowUpRight" kind="light" onClick={() => ctx.openTraffic(d.id, 14, k)} />
+    <Btn x={e ? 199 : 18} y={845} w={e ? 173 : 354} h={48} label="Bağlantılar" icon="ArrowUpRight" kind="light" onClick={() => ctx.openTraffic(d.id, days[day] ?? ctx.model.latest, k)} />
     <Tag x={18} y={931}>SERVİSLER</Tag>
     <Txt x={104} y={931} size={14} f="b" fit={268}>{services === null ? '…' : services.length ? services.slice(0, 3).join(', ') + (services.length > 3 ? `  +${services.length - 3}` : '') : 'Bu aralıkta trafik yok'}</Txt>
   </Layer>;
@@ -208,9 +206,11 @@ export function MobileIncident({ ctx }: { ctx: Ctx }) {
       {n > 0 && <Mono x={372} y={y} size={14} color={v('ink')} align="right">{'+' + n}</Mono>}<Line x={18} y={y + 39.5} u={372} vv={y + 39.5} />
     </div>; })}
     <Txt x={18} y={770} size={15} f="b">Karar</Txt><Txt x={372} y={770} size={15} f="b" color={v('sea')} align="right">{e.status}</Txt>
+    {!open && e.decision && <Txt x={64} y={770} size={12.5} color={v('sub')} fit={200}>{`${e.decision.by} · ${decidedText(e)}`}</Txt>}
+    {!open && e.decision?.note && <p className="decision-note" style={{ left: 18, top: 852, width: 354, height: 20 }} title={e.decision.note}>{e.decision.note}</p>}
     <Btn x={18} y={801} w={172} h={45} label={open ? 'İncelemeye al' : 'Yeniden aç'} kind="dark" disabled={ctx.busy} onClick={() => ctx.review(e, open ? 'İncelemede' : 'Açık')} />
     <Btn x={199} y={801} w={173} h={45} label="Karar ver" icon="ChevronDown" kind="light" onClick={() => ctx.modal('decision')} />
-    <Next x={164} y={895} label="Cihaz profili" onClick={() => ctx.go({ view: 'profile', id: d.id })} />
+    <Next x={164} y={895} label="Cihaz profili" onClick={() => ctx.openProfile(d.id, dayOf(e), e.k)} />
     <Next x={369} y={895} label="Ham kayıt" onClick={() => ctx.modal('raw')} />
   </Layer>;
 }

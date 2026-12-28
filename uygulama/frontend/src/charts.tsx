@@ -1,6 +1,7 @@
-// Izvelum.html grafiklerinin React sarmalayıcıları. Tüm çizim engine/ altındadır.
+// Grafiklerin React sarmalayıcıları. Tüm çizim engine/ altındadır.
 // Her grafik tıklanabilir: imlecin altındaki öğe vurgulanır, tıklama ilgili alanı seçer.
 import { useMemo } from 'react';
+import { buildHistory, paintHistoryFrame, paintHistoryStatic, pickHistory, lerpHistory } from './engine/history.ts';
 import { Stage } from './Stage.tsx';
 import { chartPanel, MB, lerp } from './engine/core.ts';
 import { buildWave, paintWaveStatic, paintWaveFrame, lerpWave, pickWave, type WaveInput, type WavePick, type WaveSel, type WaveLine } from './engine/wave.ts';
@@ -37,6 +38,13 @@ export function Wave({ devices, event, sel, x, y, w, h, stage, label, onPick, on
   onPick: (p: WavePick) => void; onKey?: (key: string) => boolean;
 }) {
   const focusId = sel.id ?? event?.deviceId ?? null;
+  const featured = sel.k === null ? devices.find(d => d.id === event?.deviceId) : undefined;
+  const history = useMemo(() => {
+    if (!featured || !event || featured.send[event.k] == null || featured.rows.length !== 15) return null;
+    const anomaly = featured.dayEvents.find(e => e.k === event.k);
+    return { x,y,w,h, grow: 1, rows: featured.rows, id: featured.id, k: event.k,
+      hasLarge: !!anomaly?.facts.some(([fact]) => fact === 'volume') };
+  }, [featured, event?.k, x, y, w, h]);
   const sig = devices.map((d) => d.id).join(',');
   const input = useMemo<WaveInput>(() => {
     const order = waveOrder(devices, focusId), n = order.length, hasFocus = focusId !== null && order[n - 1]?.id === focusId;
@@ -48,7 +56,11 @@ export function Wave({ devices, event, sel, x, y, w, h, stage, label, onPick, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, devices[0]?.rows, focusId, event?.deviceId, event?.k, x, y, w, h]);
   const look = useMemo(() => sel, [sel.id, sel.k]);
-  return <Stage {...stage} input={input} lerp={lerpWave} enter={grown} duration={900} label={label}
+  if (history) return <Stage key="history" {...stage} input={history} lerp={lerpHistory} enter={grown}
+    build={buildHistory} paintStatic={paintHistoryStatic} paintFrame={paintHistoryFrame}
+    animated={m => m.peak > 0} pick={pickHistory} onPick={onPick} onKey={onKey}
+    label="Önceki 14 gün ve seçili gün. Ön çizgide cihazı, boş alanda tüm ağın aralığını seç. Ok tuşlarıyla gezin." />;
+  return <Stage key="network" {...stage} input={input} lerp={lerpWave} enter={grown} duration={900} label={label}
     build={buildWave} paintStatic={paintWaveStatic} paintFrame={paintWaveFrame} animated={(m) => m.peak > 0}
     sel={look} pick={pickWave} onPick={onPick} onKey={onKey} />;
 }
@@ -60,7 +72,7 @@ export function Dial({ dev, day, k, cx, cy, r, stage, label, onPick, onKey }: {
 }) {
   const send = dev.rows[day] ?? dev.send;
   const past = useMemo(() => dev.rows.filter((_, i) => i !== day).slice(0, 14).map((row) => row.map((v) => (v === null ? null : v / MB))).filter((row) => row.some((x) => x !== null)), [dev, day]);
-  const input = useMemo<DialInput>(() => ({ cx, cy, r, past, send, levels: dev.levels, k, eventK: day === 14 ? dev.events[0]?.k ?? null : null, grow: 1 }), [dev, past, send, day, k, cx, cy, r]);
+  const input = useMemo<DialInput>(() => ({ cx, cy, r, past, send, levels: dev.levels, k, eventK: day === 14 ? dev.dayEvents[0]?.k ?? null : null, grow: 1 }), [dev, past, send, day, k, cx, cy, r]);
   return <Stage {...stage} input={input} lerp={lerpDial} enter={grown} duration={1000} label={label}
     build={buildDial} paintStatic={paintDialStatic} paintFrame={paintDialFrame} animated={(m) => m.bars.length > 0 || m.threads.length > 0}
     pick={pickDial} onPick={onPick} onKey={onKey} />;
@@ -84,8 +96,9 @@ export function FlowMap({ flows, geo, stage, label, onPick }: {
     pick={pickMap} onPick={onPick} drag={dragMap} />;
 }
 
-export function Spark({ dev, x, y, w, h, onPick }: { dev: Dev; x: number; y: number; w: number; h: number; onPick?: (p: SlotPick) => void }) {
-  const input = useMemo(() => ({ x, y, w, h, send: dev.send, eventK: dev.events[0]?.k ?? null, grow: 1 }), [dev, x, y, w, h]);
+/** row/eventK: başka bir güne ait olay için o günün satırı ve olay anı. */
+export function Spark({ dev, row = dev.send, eventK = dev.dayEvents[0]?.k ?? null, x, y, w, h, onPick }: { dev: Dev; row?: Array<number | null>; eventK?: number | null; x: number; y: number; w: number; h: number; onPick?: (p: SlotPick) => void }) {
+  const input = useMemo(() => ({ x, y, w, h, send: row, eventK, grow: 1 }), [row, eventK, x, y, w, h]);
   return <Stage x={x - 4} y={y - 4} w={w + 8} h={h + 8} input={input} lerp={lerpSpark} enter={grown} duration={800} paintStatic={paintSpark}
     {...(onPick ? { pick: pickSpark, onPick } : {})} />;
 }
@@ -100,7 +113,7 @@ export function Heat({ dev, days, k, day, x, y, w, onPick, onKey }: {
   dev: Dev; days: string[]; k: number; day: number; x: number; y: number; w: number;
   onPick: (p: HeatPick) => void; onKey?: (key: string) => boolean;
 }) {
-  const input = useMemo(() => ({ x, y, w, rows: dev.rows, dayLabels: days, k, eventK: dev.events[0]?.k ?? null, grow: 1 }), [dev, days, k, x, y, w]);
+  const input = useMemo(() => ({ x, y, w, rows: dev.rows, dayLabels: days, k, eventK: dev.dayEvents[0]?.k ?? null, grow: 1 }), [dev, days, k, x, y, w]);
   const sel = useMemo<HeatSel>(() => ({ i: day }), [day]);
   return <Stage x={x - 4} y={y - 26} w={w + 8} h={19.7 * 15 + 90} input={input} lerp={(a, b, t) => (a.k === b.k ? lerpHeat(a, b, t) : { ...b, grow: lerp(a.grow, b.grow, t) })} enter={grown} duration={900}
     paintStatic={paintHeat} sel={sel} pick={pickHeat} onPick={onPick} onKey={onKey} label="Gönderim düzeni ısı haritası. Bir hücreye tıklayarak o gün ve saati seç; ok tuşlarıyla gezin." />;

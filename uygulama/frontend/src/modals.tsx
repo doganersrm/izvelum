@@ -1,16 +1,17 @@
 // Referanstaki <dialog> pencereleri. Kararlar API'ye yazılır; kaynak planı yalnızca bu tarayıcıda tutulur.
 import { useEffect, useRef, useState } from 'react';
 import type { AnomalySummary } from '../../shared/contracts.ts';
-import { decide, version, type VersionInfo } from './api.ts';
+import { decide, decideMany, version, type VersionInfo } from './api.ts';
 import { deviceTabs, eventTabs, group, type Model, type Dev } from './model.ts';
 import type { Ctx, ModalKind } from './screens/common.tsx';
 import { AccountMenu, Profile, Security, Users, Groups, Rules, Notices, Back } from './account.tsx';
 import { NetworkPanel } from './network.tsx';
 import { AgentsPanel } from './agents.tsx';
 import { Help } from './ui.tsx';
+import { Calendar } from './calendar.tsx';
 import { Traffic, TRAFFIC_HELP, type TrafficTarget } from './traffic.tsx';
 
-const TITLES: Record<ModalKind, string> = { zones: 'Grup seç', filters: 'Durum seç', search: 'Cihaz ara', raw: 'Kaynak kaydı', info: 'İzvelum hakkında', dialinfo: 'Davranış izi', decision: 'İnceleme kararı', sources: 'Kaynaklar',
+const TITLES: Record<ModalKind, string> = { zones: 'Grup seç', filters: 'Durum seç', calendar: 'Tarih seç', bulk: 'Toplu karar', search: 'Cihaz ara', raw: 'Kaynak kaydı', info: 'İzvelum hakkında', dialinfo: 'Davranış izi', decision: 'İnceleme kararı', sources: 'Kaynaklar',
   account: 'Hesap', profile: 'Profil', security: 'Güvenlik', users: 'Kullanıcılar', groups: 'Cihaz grupları', rules: 'Alarm kuralları', notifications: 'Bildirimler', network: 'Ağ ve sertifika', agents: 'Ajanlar ve depolama', traffic: 'Bağlantılar' };
 /** Başlığın yanındaki "?" açıklamaları. */
 const HELP: Partial<Record<ModalKind, string>> = {
@@ -66,7 +67,9 @@ export function Modal({ kind, close, ctx, setZone, resetView, refresh, mobile, t
         <p className="small">{(mobile ? '' : 'Isı haritasında bir saat seçince o günün en yoğun çeyreğine geçersin. ') + 'Oklarla bir önceki ve sonraki aralığı seçebilirsin.'}</p>
       </>}
       {kind === 'raw' && <Raw ctx={ctx} />}
+      {kind === 'calendar' && <Calendar ctx={ctx} close={close} />}
       {kind === 'decision' && <Decision ctx={ctx} close={close} refresh={refresh} />}
+      {kind === 'bulk' && <Decision ctx={ctx} close={close} refresh={refresh} bulk />}
       {kind === 'sources' && <Sources onInfo={() => { close(); setTimeout(() => ctx.modal('info'), 0); }} setTitle={setTitle} />}
       {kind === 'account' && <AccountMenu ctx={ctx} />}
       {kind === 'profile' && <Profile ctx={ctx} />}
@@ -76,7 +79,7 @@ export function Modal({ kind, close, ctx, setZone, resetView, refresh, mobile, t
       {kind === 'rules' && <Rules ctx={ctx} setTitle={setTitle} />}
       {kind === 'notifications' && <Notices ctx={ctx} close={close} />}
       {kind === 'network' && <><Back onClick={() => ctx.modal('account')} /><NetworkPanel /></>}
-      {kind === 'traffic' && traffic && <Traffic key={JSON.stringify(traffic)} target={traffic} days={ctx.model.days} />}
+      {kind === 'traffic' && traffic && <Traffic key={JSON.stringify(traffic)} target={traffic} />}
       {kind === 'agents' && <><Back onClick={() => ctx.modal('account')} /><AgentsPanel /></>}
     </div>
   </dialog>;
@@ -100,25 +103,34 @@ function Raw({ ctx }: { ctx: Ctx }) {
   const d = ctx.device(e.deviceId);
   return <><p className="small">{`${e.code}  /  Kaynak IP ${d.ip}`}</p><pre>{JSON.stringify(ctx.model.raw[e.id] ?? null, null, 2)}</pre><p className="small">Birim bayt, zaman dilimi UTC+3. Kayıt yerel veritabanından okunmuştur.</p></>;
 }
-function Decision({ ctx, close, refresh }: { ctx: Ctx; close: () => void; refresh: () => Promise<void> }) {
-  const e = ctx.event(ctx.route.id) ?? ctx.device(ctx.route.id).events[0] as AnomalySummary | undefined;
-  const options = eventTabs.slice(2);
-  const [choice, setChoice] = useState(e && options.includes(e.status) ? e.status : options[0]!);
+/** Tek olayın kararı ya da (bulk) listede seçilen olayların ortak kararı. */
+function Decision({ ctx, close, refresh, bulk = false }: { ctx: Ctx; close: () => void; refresh: () => Promise<void>; bulk?: boolean }) {
+  const list = (bulk ? ctx.selected.map((id) => ctx.event(id)) : [ctx.event(ctx.route.id)]).filter((e): e is AnomalySummary => !!e);
+  const e = list[0], options = eventTabs.slice(2), next = !bulk && e ? ctx.nextOpen(e) : undefined;
+  const [choice, setChoice] = useState(!bulk && e && options.includes(e.status) ? e.status : options[0]!);
   const [note, setNote] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   if (!e) return <p>Olay yok.</p>;
-  const save = async () => {
+  const save = async (go?: AnomalySummary) => {
     setBusy(true); setMsg('');
-    try { await decide(e.id, choice, note.trim(), e.decisionVersion); await refresh(); close(); }
+    try {
+      if (bulk) { await decideMany(list.map((x) => ({ id: x.id, expectedVersion: x.decisionVersion })), choice, note.trim()); ctx.setSelected([]); }
+      else await decide(e.id, choice, note.trim(), e.decisionVersion);
+      await refresh(); close();
+      if (go) ctx.go({ view: 'event', id: go.id });
+    }
     catch (error) { setMsg((error as Error).message); await refresh(); }
     finally { setBusy(false); }
   };
   return <>
-    <p className="small">{`${e.code}  /  ${e.device}`}</p>
+    <p className="small">{bulk ? `${list.length} olay: ${list.slice(0, 6).map((x) => x.code).join(', ')}${list.length > 6 ? ' …' : ''}` : `${e.code}  /  ${e.device}`}</p>
     <label htmlFor="pick">Karar</label>
     <select id="pick" value={choice} onChange={(ev) => setChoice(ev.target.value)}>{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
     <label htmlFor="notes">İnceleme notu</label>
     <textarea id="notes" maxLength={500} placeholder="Hangi kaydı kontrol ettin?" value={note} onChange={(ev) => setNote(ev.target.value)} />
-    <button type="button" className="commit" disabled={busy} onClick={save}>{busy ? 'Kaydediliyor…' : 'Kararı kaydet'}</button>
+    <div className="commit-row">
+      {next && <button type="button" className="commit" disabled={busy} onClick={() => save(next)}>{busy ? 'Kaydediliyor…' : 'Kaydet ve sıradakine geç'}</button>}
+      <button type="button" className={'commit' + (next ? ' ghost' : '')} disabled={busy} onClick={() => save()}>{busy && !next ? 'Kaydediliyor…' : bulk ? `${list.length} olaya uygula` : 'Kararı kaydet'}</button>
+    </div>
     <p role="status">{msg}</p>
   </>;
 }
@@ -153,10 +165,12 @@ function Sources({ onInfo, setTitle }: { onInfo: () => void; setTitle: (t: strin
   const net = plan.some((p) => ['FortiGate', 'Sophos Firewall', 'NetFlow / IPFIX'].includes(p.type));
   return <>
     <p className="planTitle">{`Bağlantı planı · ${plan.length} kaynak`}</p>
+    <p className="small">Burada kaynakları planlayabilirsin. Canlı bağlantı kurulmaz.</p>
     {plan.map((p, i) => <Choice key={p.name} text={p.name} extra={`${p.type} · ${p.zone} · ${p.method}`} onClick={() => setEdit(i)} />)}
     <button type="button" className="commit" onClick={() => setEdit(-1)}>+ Kaynak ekle</button>
     {net && <p className="small">Hacim ölçümü için yön, zaman, cihaz ve giden bayt bilgisi doğrulanmalı.</p>}
     {plan.some((p) => p.type === 'Wazuh') && plan.some((p) => p.type === 'Sysmon') && <p className="small">Wazuh aynı Sysmon kayıtlarını taşıyorsa tek okuma yolu seç.</p>}
+    <p className="small">Plan bu tarayıcıda saklanır. Yalnızca takma ad kullan, parola ya da anahtar yazma.</p>
     <Choice text="Puan nasıl hesaplanıyor?" extra="" onClick={onInfo} />
   </>;
 }

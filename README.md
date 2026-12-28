@@ -14,11 +14,15 @@
 
 - **Cihaz başına davranış izi:** her bilgisayar 14 günlük kendi olağanıyla karşılaştırılır. Hacim artışı, yeni hedef, alışılmadık saat ve yeni servis puanı oluşturur.
 - **Olay inceleme:** o 15 dakikanın gerçek bağlantıları sürüklenebilir bir harita olarak görünür; bir düğüme tıklamak bağlantıları o hedefe süzer.
+- **Geçmişe dönme:** oklarla ya da takvimden istediğin güne git; grafikler, sayılar ve listeler o güne döner. Olaylı günler takvimde işaretlidir.
+- **Hızlı karar:** liste açık olaylarla gelir; kaydedince sıradakine geçilir, birden çok olaya birlikte karar verilir. Kapanan olayda kararı, vereni ve notu görmek için üzerine gelmek yeter.
 - **Alarm kuralları:** pasif saat, yüksek boyut, yüksek kullanım, günlük toplam, yeni hedef, yeni program, sessizleşen ajan.
 - **Raporlar:** 7 ve 30 günlük etkileşimli rapor, pilot ölçümleri (yanlış alarm oranı, karar süresi) ve A4 PDF.
 - **Windows ajanı:** tek satırlık PowerShell ya da GPO ile kurulum. Paket içeriği okumaz.
 - **Hesaplar:** roller, cihaz grupları, gruba göre yetki, TOTP ile iki adımlı doğrulama, denetim kaydı.
 - **Kurulum ve güncelleme:** tek tıkla Windows kurulumu, HTTPS ve kendi kök sertifikası, test edilip geri alınabilen otomatik güncelleme.
+
+![Olay defteri: açık ve kapanmış olaylar](docs/images/events.png)
 
 <p>
   <img src="docs/images/incident.png" width="49%" alt="Olay sayfası ve bağlantı haritası">

@@ -1,4 +1,4 @@
-// Izvelum.html spark(), cihaz durumu halkası, heat() ve puan çubuğu portları.
+// Küçük eğri, cihaz durumu halkası, ısı haritası ve puan çubuğu.
 import { P, c, pi, TAU, MB, clamp, mix, line, circle, rect, poly, M, lerp, lerpSeries, pill, clock, volume, isDark } from './core.ts';
 import type { Look } from '../Stage.tsx';
 

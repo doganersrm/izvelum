@@ -173,7 +173,7 @@ export function paintWaveFrame(m: WaveModel, sec: number, look: Look<WavePick, W
   c.restore();
 
   // Işıklar: trafiği olan her cihazın ipliğinde boydan boya; sessiz saatlerde sönük, trafikli saatlerde parlak.
-  // Taban 0,35: küçük trafik (ör. birkaç KB) logaritmik ölçekte sıfıra yakın kalsa da ışık görünür.
+
   c.save(); c.globalCompositeOperation = isDark() ? 'lighter' : 'source-over';
   for (const s of strands) {
     if (s.peak <= 0) continue;
@@ -181,8 +181,8 @@ export function paintWaveFrame(m: WaveModel, sec: number, look: Look<WavePick, W
     const runs = s.hot > 0.5 ? 2 : 1, period = 7 + 5 * (1 - s.peak);
     for (let r = 0; r < runs; r++) {
       const u = (sec / period + s.phase + r / runs) % 1;
-      const energy = Math.max(0.35, signalAt(s.levels, u)) * m.grow * (dim && s.id !== chosen ? 0.45 : 1);
-      if (energy <= 0.06) continue;
+      const energy = signalAt(s.levels, u) * m.grow * (dim && s.id !== chosen ? 0.45 : 1);
+      if (energy <= 0) continue;
       const j = Math.min(N - 1, Math.floor(u * N)), frac = u * N - j;
       const xx = lerp(s.path[j * 6]!, s.path[j * 6 + 6]!, frac), yy = lerp(yAt(s, j, c1, s1, c2, s2), yAt(s, j + 1, c1, s1, c2, s2), frac);
       const warm = s.id === m.eventId && m.t >= 0 && Math.abs(u - m.t) < 0.105;

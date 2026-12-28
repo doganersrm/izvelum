@@ -14,11 +14,15 @@ Izvelum is a self-hosted network behavior analytics app for small IT and securit
 
 - **Per-device baseline:** each computer is compared with its own last 14 days. Volume increase, new destination, unusual hour and new service add up to a score.
 - **Incident review:** the real connections of that 15-minute slot appear as a draggable map; clicking a node filters the connection list to that destination.
+- **Browse the past:** step through days with the arrows or pick one in the calendar; charts, numbers and lists follow. Days with incidents are marked.
+- **Fast triage:** the list opens on open incidents, saving moves on to the next one, and several can be decided at once. Hover a closed incident to see the decision, who made it and the note.
 - **Alert rules:** passive hours, high volume, high usage, daily total, new destination, new program, silent agent.
 - **Reports:** interactive 7- and 30-day reports, pilot metrics (false-alarm rate, decision time) and an A4 PDF.
 - **Windows agent:** deploy with a one-line PowerShell command or GPO. Never reads packet contents.
 - **Accounts:** roles, device groups, group-based access, TOTP two-factor authentication, audit log.
 - **Install and update:** one-click Windows install, HTTPS with its own root certificate, tested automatic updates with rollback.
+
+![Incident log: open and closed incidents](docs/images/events.png)
 
 <p>
   <img src="docs/images/incident.png" width="49%" alt="Incident page with connection map">

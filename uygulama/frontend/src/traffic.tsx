@@ -6,8 +6,8 @@ import type { MapFlow } from './engine/flowmap.ts';
 import * as api from './api.ts';
 import { clock, longDate } from './model.ts';
 
-/** Pencereye taşınan hedef: cihaz, gün (model.days içindeki sıra) ve 15 dakikalık aralık. */
-export type TrafficTarget = { id: number; name: string; day: number; k: number; filter?: TrafficFilter };
+/** Pencereye taşınan hedef: cihaz, gün (YYYY-AA-GG) ve 15 dakikalık aralık. */
+export type TrafficTarget = { id: number; name: string; day: string; k: number; filter?: TrafficFilter };
 /** Pencerenin açılışta uygulanacak süzgeci: olay haritasında tıklanan hedef yalnız o 15 dakikada gösterilir. */
 export type TrafficFilter = { scope?: 'slot' | 'hour'; field?: 'all' | 'process' | 'target' | 'port' | 'proto'; text?: string };
 type Scope = 'slot' | 'hour' | 'day' | 'week';
@@ -29,11 +29,11 @@ function range(dayIso: string, k: number, scope: Scope): [number, number, string
   return [start - 6 * DAY, start + DAY, 'son 7 gün'];
 }
 
-export function Traffic({ target, days }: { target: TrafficTarget; days: string[] }) {
+export function Traffic({ target }: { target: TrafficTarget }) {
   const [scope, setScope] = useState<Scope>(target.filter?.scope ?? 'hour'), [view, setView] = useState<View>('flows');
   const [data, setData] = useState<TrafficResponse | null>(null), [err, setErr] = useState(''), [q, setQ] = useState(target.filter?.text ?? '');
   const [field, setField] = useState<Field>(target.filter?.field ?? 'all'), [sort, setSort] = useState<Sort | null>(null);
-  const dayIso = days[target.day] ?? days[days.length - 1] ?? '';
+  const dayIso = target.day;
   const [from, to, label] = range(dayIso, target.k, scope);
   useEffect(() => {
     let live = true; setErr('');
@@ -190,11 +190,6 @@ export function useEventFlows(deviceId: number, startIso: string): TrafficFlow[]
 export function eventMapFlows(detail: TrafficFlow[] | null, summary: Flow[]): MapFlow[] {
   if (detail && detail.length) return detail.map((f) => ({ label: f.host || f.dst, dst: f.dst, process: f.process, proto: f.proto, port: f.port, out: f.out, in: f.in, conns: f.conns }));
   return summary.map((f) => ({ label: f.host || f.dst, dst: f.dst, process: '', proto: f.proto, port: f.port, out: f.bytes_out, in: 0, conns: 0 }));
-}
-/** Olayın yerel günü model.days içinde kaçıncı sırada (bulunamazsa son gün). */
-export function eventDay(days: string[], startIso: string): number {
-  const i = days.indexOf(new Date(Date.parse(startIso) + OFFSET).toISOString().slice(0, 10));
-  return i < 0 ? days.length - 1 : i;
 }
 /** Harita başlığı için özet: hedef, program ve bağlantı sayısı. */
 export function mapSummary(flows: MapFlow[]): { targets: number; programs: number; conns: number } {

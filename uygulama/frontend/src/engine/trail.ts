@@ -1,4 +1,4 @@
-// Izvelum.html trail() ve drawPackets() portu. Işık sayısı paket adedi değildir; gönderim hacmine bağlı görsel yoğunluktur.
+// Bağlantı izi ve üzerindeki ışıklar. Işık sayısı paket adedi değildir; gönderim hacmine bağlı görsel yoğunluktur.
 import { P, c, mobile, isDark, pi, clamp, mix, circle, glow, halo, poly, trafficLevel, lerp } from './core.ts';
 import type { Look } from '../Stage.tsx';
 

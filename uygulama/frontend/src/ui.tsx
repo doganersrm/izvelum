@@ -79,10 +79,10 @@ export function Logo({ x, y, s = 1, onClick }: { x: number; y: number; s?: numbe
   </button>;
 }
 
-type HitProps = { x: number; y: number; w: number; h: number; label: string; onClick: () => void; className?: string; current?: boolean; children?: ReactNode; title?: string };
+type HitProps = { x: number; y: number; w: number; h: number; label: string; onClick: () => void; className?: string; current?: boolean; children?: ReactNode; title?: string | undefined };
 /** Referanstaki tıklama alanları: görünmez, erişilebilir düğme. */
-export function Hit({ x, y, w, h, label, onClick, className, current, children }: HitProps) {
-  return <button type="button" className={'hit' + (className ? ' ' + className : '')} aria-label={label} title={label}
+export function Hit({ x, y, w, h, label, onClick, className, current, children, title = label }: HitProps) {
+  return <button type="button" className={'hit' + (className ? ' ' + className : '')} aria-label={label} title={title || undefined}
     aria-current={current ? 'page' : undefined} onClick={onClick} style={{ left: x, top: y, width: w, height: h }}>{children}</button>;
 }
 

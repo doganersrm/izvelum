@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type FastifyServerFactory } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest, type FastifyServerFactory } from 'fastify';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import staticPlugin from '@fastify/static';
@@ -12,11 +12,12 @@ import { registerAccountRoutes, resolveSession, visibleDevices, audit, requireAd
 import type { NetworkManager } from './network.ts';
 import { evaluateAlerts } from './alerts.ts';
 import { analyseAgents } from './learning.ts';
+import { median } from '../../analysis/src/engine.ts';
 import { registerReportRoutes } from './reports.ts';
 import { registerAgentRoutes, AGENT_PUBLIC_API } from './agents.ts';
 import { runMaintenance, storageInfo, getRetention, setRetention } from './storage.ts';
 import { removeDemo, removeDevices } from '../../database/src/database.ts';
-import type { DashboardResponse, DeviceSummary, AnomalySummary, TelemetryEvent, IntervalsResponse, IntervalSeries, TrafficResponse, TrafficFlow } from '../../shared/contracts.ts';
+import type { DashboardResponse, DeviceSummary, AnomalySummary, TelemetryEvent, IntervalsResponse, IntervalSeries, CalendarResponse, TrafficResponse, TrafficFlow } from '../../shared/contracts.ts';
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const readJson = (path: string): Record<string, unknown> | null => { try { return JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown>; } catch { return null; } };
@@ -30,6 +31,11 @@ export function versionInfo(root = resolve(moduleDir, '../..')): { version: stri
 const localHosts = new Set(['127.0.0.1:4310', '127.0.0.1', 'localhost']);
 const cookies = (header?: string) => new Map((header ?? '').split(';').map((part) => part.trim().split('=', 2) as [string,string]).filter(([key]) => key));
 
+const LOCAL_MS = 3 * 3_600_000, DAY_MS = 86_400_000;
+const dayText = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+/** YYYY-AA-GG -> gün numarası; takvimde olmayan tarih null. */
+const dayNumber = (s: string): number | null => { const ms = Date.parse(s + 'T00:00:00Z'); return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(s) ? ms / DAY_MS : null; };
+
 export type AppOptions = { logStream?: NodeJS.WritableStream; serveUi?: boolean; network?: NetworkManager; serverFactory?: FastifyServerFactory; onSetupDone?: () => void;
   /** Gece bakımını zamanla (sunucu açılışından 2 dk sonra, sonra 6 saatte bir). */ maintenance?: boolean; dbPath?: string;
   /** Bilgisayarlara dağıtılacak ajan dosyası (izvelum-ajan.exe). */ agentExe?: string };
@@ -42,6 +48,12 @@ export async function buildApp(db: DatabaseSync, options: AppOptions = {}): Prom
     const off = 3 * 3_600_000, day = 86_400_000, ms = last ? Date.parse(last) : Date.now();
     const start = Math.floor((ms + off) / day) * day - off;
     return [new Date(start).toISOString(), new Date(start + day).toISOString()];
+  };
+  /** Verisi olan ilk ve son yerel gün (gün numarası); veri yoksa ikisi de bugün. */
+  const daySpan = (): { first: number; latest: number } => {
+    const r = db.prepare('SELECT min((SELECT min(start_utc) FROM time_intervals t WHERE t.device_id=d.id)) a,max((SELECT max(start_utc) FROM time_intervals t WHERE t.device_id=d.id)) b FROM devices d').get() as { a: string | null; b: string | null };
+    const num = (iso: string | null) => Math.floor(((iso ? Date.parse(iso) : Date.now()) + LOCAL_MS) / DAY_MS);
+    return { first: num(r.a), latest: num(r.b) };
   };
   const app = Fastify({ logger: { redact: ['req.headers.authorization','req.headers.cookie','req.body','res.headers.set-cookie'], ...(options.logStream ? { stream: options.logStream } : {}) }, bodyLimit: 1_048_576, trustProxy: false, ...(options.serverFactory ? { serverFactory: options.serverFactory } : {}) });
   const collector = new CollectorProcessor();
@@ -96,17 +108,21 @@ export async function buildApp(db: DatabaseSync, options: AppOptions = {}): Prom
     const devices: DeviceSummary[] = deviceRows.map((row) => ({ id:Number(row.id), name:String(row.name), ip:row.ip == null ? '—' : String(row.ip), zone:String(row.zone), kind:String(row.kind), learning:Boolean(row.learning), dailyBytes:Number(row.dailyBytes), status: Boolean(row.openAnomaly) ? 'İncelenecek' : Boolean(row.learning) ? 'Öğreniyor' : 'Olağan' }));
     const anomalyRows = db.prepare(`SELECT a.*,d.name device,d.ip_address ip,COALESCE((SELECT g.name FROM device_group_members m JOIN device_groups g ON g.id=m.group_id WHERE m.device_id=d.id ORDER BY g.name LIMIT 1),s.name) zone,
       COALESCE((SELECT max(version) FROM analyst_decisions ad WHERE ad.anomaly_id=a.id),0) decision_version,
-      COALESCE((SELECT decision FROM analyst_decisions ad WHERE ad.anomaly_id=a.id ORDER BY ad.id DESC LIMIT 1),a.status) current_status
-      FROM anomalies a JOIN devices d ON d.id=a.device_id JOIN sites s ON s.id=a.site_id ORDER BY a.score DESC,a.code`).all() as Array<Record<string, unknown>>;
-    const anomalies: AnomalySummary[] = anomalyRows.map((row) => ({ id:Number(row.id), code:String(row.code), deviceId:Number(row.device_id), device:String(row.device), ip:row.ip == null ? '—' : String(row.ip), zone:String(row.zone), slot:'', k:Math.floor(((Date.parse(String(row.observed_at_utc)) + 3 * 3_600_000) % 86_400_000) / 900_000), start:String(row.observed_at_utc), ref:Number(row.median_bytes), observed:Number(row.observed_bytes), score:Number(row.score), priority:String(row.priority) as AnomalySummary['priority'], facts:JSON.parse(String(row.facts_json)), flows:JSON.parse(String(row.flows_json)), status:String(row.current_status), decisionVersion:Number(row.decision_version), ...(row.rule_name == null ? {} : { rule: { name: String(row.rule_name), detail: String(row.detail ?? '') } }) }));
+      COALESCE(ld.decision,a.status) current_status,ld.analyst_label decided_by,ld.note decided_note,ld.decided_at_utc decided_at
+      FROM anomalies a JOIN devices d ON d.id=a.device_id JOIN sites s ON s.id=a.site_id
+      LEFT JOIN analyst_decisions ld ON ld.id=(SELECT max(ad.id) FROM analyst_decisions ad WHERE ad.anomaly_id=a.id) ORDER BY a.score DESC,a.code`).all() as Array<Record<string, unknown>>;
+    const anomalies: AnomalySummary[] = anomalyRows.map((row) => ({ id:Number(row.id), code:String(row.code), deviceId:Number(row.device_id), device:String(row.device), ip:row.ip == null ? '—' : String(row.ip), zone:String(row.zone), slot:'', k:Math.floor(((Date.parse(String(row.observed_at_utc)) + 3 * 3_600_000) % 86_400_000) / 900_000), start:String(row.observed_at_utc), ref:Number(row.median_bytes), observed:Number(row.observed_bytes), score:Number(row.score), priority:String(row.priority) as AnomalySummary['priority'], facts:JSON.parse(String(row.facts_json)), flows:JSON.parse(String(row.flows_json)), status:String(row.current_status), decisionVersion:Number(row.decision_version), ...(row.rule_name == null ? {} : { rule: { name: String(row.rule_name), detail: String(row.detail ?? '') } }),
+      ...(row.decided_at == null ? {} : { decision: { by: String(row.decided_by), at: String(row.decided_at), note: String(row.decided_note) } }) }));
     return { generatedAt: new Date().toISOString(), timezone: 'Europe/Istanbul', devices: devices.filter((d) => seen(d.id)), anomalies: anomalies.filter((a) => seen(a.deviceId)) };
   });
   // Salt okunur: grafikler için 15 yerel gün x 96 aralıklık gönderim serisi, medyanlar ve olay ham kayıtları.
-  app.get('/api/intervals', async (request): Promise<IntervalsResponse> => {
+  // day (YYYY-AA-GG) verilirse seri o günle biter; medyan o günden önceki 14 günden hesaplanır.
+  app.get('/api/intervals', { schema: { querystring: { type: 'object', additionalProperties: false, properties: { day: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } } } } }, async (request, reply): Promise<IntervalsResponse> => {
     const visible = visibleDevices(db, request.session!);
     const slotMs = 900_000, offsetMs = 3 * 3_600_000, dayMs = 86_400_000;
-    const last = db.prepare('SELECT max((SELECT max(start_utc) FROM time_intervals t WHERE t.device_id=d.id)) v FROM devices d').get() as { v: string | null };
-    const anchorDay = last.v ? Math.floor((Date.parse(last.v) + offsetMs) / dayMs) : Math.floor((Date.now() + offsetMs) / dayMs);
+    const span = daySpan(), asked = (request.query as { day?: string }).day, askedDay = asked === undefined ? span.latest : dayNumber(asked);
+    if (askedDay === null) return reply.code(400).send({ error: 'Geçersiz tarih.' }) as never;
+    const anchorDay = Math.min(askedDay, span.latest), past = anchorDay < span.latest;
     const firstDay = anchorDay - 14;
     const fromUtc = new Date(firstDay * dayMs - offsetMs).toISOString(), toUtc = new Date((anchorDay + 1) * dayMs - offsetMs).toISOString();
     const days = Array.from({ length: 15 }, (_, d) => new Date((firstDay + d) * dayMs).toISOString().slice(0, 10));
@@ -124,7 +140,11 @@ export async function buildApp(db: DatabaseSync, options: AppOptions = {}): Prom
         for (const flow of JSON.parse(row.flows_json) as Array<{ dst: string; proto: string; port: number }>) { set.targets.add(flow.dst); set.services.add(`${flow.proto.toUpperCase()}/${flow.port}`); }
       }
     }
-    const baselines = db.prepare(`SELECT b.device_id,b.slot_index,b.median_bytes,b.sample_count FROM baselines b
+    if (past) for (const item of series.values()) for (let k = 0; k < 96; k += 1) {
+      const seen = item.rows.slice(0, 14).map((row) => row[k]).filter((v): v is number => v !== null && v !== undefined);
+      item.median[k] = median(seen); item.counts[k] = seen.length;
+    }
+    const baselines = past ? [] : db.prepare(`SELECT b.device_id,b.slot_index,b.median_bytes,b.sample_count FROM baselines b
       WHERE b.range_end_utc=(SELECT max(x.range_end_utc) FROM baselines x WHERE x.device_id=b.device_id)`).all() as Array<{ device_id: number; slot_index: number; median_bytes: number | null; sample_count: number }>;
     for (const row of baselines) {
       const item = series.get(row.device_id); if (!item) continue;
@@ -139,22 +159,59 @@ export async function buildApp(db: DatabaseSync, options: AppOptions = {}): Prom
       const local = new Date(Date.parse(row.start_utc) + offsetMs).toISOString().slice(0, 19) + '+03:00';
       raw[row.anomaly_id] = { id: row.source_event_id, device: row.device, start: local, complete: row.complete === 1, flows: JSON.parse(row.flows_json) };
     }
-    return { days, slotMinutes: 15, devices: [...series.values()], raw };
+    return { days, first: dayText(span.first), latest: dayText(span.latest), slotMinutes: 15, devices: [...series.values()], raw };
   });
-  app.post('/api/anomalies/:id/decisions', { schema: { params: { type:'object', required:['id'], properties:{ id:{type:'integer',minimum:1} } }, body: { type:'object', additionalProperties:false, required:['decision','note','expectedVersion'], properties:{ decision:{type:'string',enum:['İncelemede','Planlı işlem','Şüpheli','Yanlış alarm','Açık']}, note:{type:'string',maxLength:500}, expectedVersion:{type:'integer',minimum:0} } } } }, async (request, reply) => {
-    const id = Number((request.params as {id:number}).id); const body = request.body as {decision:string;note:string;expectedVersion:number};
-    const anomaly = db.prepare('SELECT organization_id,site_id,device_id FROM anomalies WHERE id=?').get(id) as {organization_id:number;site_id:number;device_id:number}|undefined;
-    const session = request.session!, visible = visibleDevices(db, session);
-    if (!anomaly || anomaly.organization_id !== session.organizationId || (visible && !visible.has(anomaly.device_id))) return reply.code(404).send({ error: 'Olay bulunamadı.' });
-    const current = Number((db.prepare('SELECT COALESCE(max(version),0) v FROM analyst_decisions WHERE anomaly_id=?').get(id) as {v:number}).v);
-    if (current !== body.expectedVersion) return reply.code(409).send({ error: 'Karar başka bir işlem tarafından güncellendi.', currentVersion: current });
-    const stamp = new Date().toISOString(); db.exec('BEGIN IMMEDIATE');
+  // Tarih seçici: ayın hangi günlerinde veri ve olay var.
+  app.get('/api/calendar', { schema: { querystring: { type: 'object', additionalProperties: false, required: ['month'], properties: { month: { type: 'string', pattern: '^\\d{4}-\\d{2}$' } } } } }, async (request, reply): Promise<CalendarResponse> => {
+    const visible = visibleDevices(db, request.session!), { month } = request.query as { month: string };
+    const start = dayNumber(month + '-01');
+    if (start === null) return reply.code(400).send({ error: 'Geçersiz ay.' }) as never;
+    const span = daySpan(), utc = (n: number) => new Date(n * DAY_MS - LOCAL_MS).toISOString();
+    const ids = (db.prepare('SELECT id FROM devices').all() as Array<{ id: number }>).map((r) => r.id).filter((id) => !visible || visible.has(id));
+    const has = db.prepare('SELECT 1 FROM time_intervals WHERE device_id=? AND start_utc>=? AND start_utc<? LIMIT 1');
+    const events = db.prepare(`SELECT a.device_id,COALESCE((SELECT decision FROM analyst_decisions ad WHERE ad.anomaly_id=a.id ORDER BY ad.id DESC LIMIT 1),a.status) status
+      FROM anomalies a WHERE a.observed_at_utc>=? AND a.observed_at_utc<?`);
+    const days: CalendarResponse['days'] = [];
+    for (let n = Math.max(start, span.first); n <= span.latest && dayText(n).startsWith(month); n += 1) {
+      const from = utc(n), to = utc(n + 1);
+      if (!ids.some((id) => has.get(id, from, to))) continue;
+      const list = (events.all(from, to) as Array<{ device_id: number; status: string }>).filter((e) => !visible || visible.has(e.device_id));
+      days.push({ day: dayText(n), events: list.length, open: list.filter((e) => e.status === 'Açık' || e.status === 'İncelemede').length });
+    }
+    return { month, first: dayText(span.first), latest: dayText(span.latest), days };
+  });
+  const decisionFields = { decision: { type: 'string', enum: ['İncelemede', 'Planlı işlem', 'Şüpheli', 'Yanlış alarm', 'Açık'] }, note: { type: 'string', maxLength: 500 } } as const;
+  /** Kararları birlikte yazar: biri bile bulunamaz ya da başkası tarafından değiştirilmişse hiçbiri yazılmaz. */
+  const decide = (session: NonNullable<FastifyRequest['session']>, items: Array<{ id: number; expectedVersion: number }>, decision: string, note: string): { version: number; decidedAtUtc: string } => {
+    const visible = visibleDevices(db, session), stamp = new Date().toISOString();
+    const fail = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
+    let version = 0;
+    db.exec('BEGIN IMMEDIATE');
     try {
-      db.prepare('INSERT INTO analyst_decisions(organization_id,site_id,anomaly_id,analyst_label,decision,note,version,decided_at_utc) VALUES(?,?,?,?,?,?,?,?)').run(anomaly.organization_id, anomaly.site_id, id, session.displayName, body.decision, body.note, current + 1, stamp);
-      db.prepare('UPDATE anomalies SET status=? WHERE id=?').run(body.decision, id);
-      db.prepare('INSERT INTO audit_logs(organization_id,site_id,actor_type,actor_id,action,entity_type,entity_id,occurred_at_utc,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)').run(anomaly.organization_id, anomaly.site_id, 'account', String(session.accountId), 'anomaly.decision', 'anomaly', String(id), stamp, JSON.stringify({ decision: body.decision, version: current + 1 }));
-      db.exec('COMMIT'); return { ok: true, version: current + 1, decidedAtUtc: stamp };
+      for (const { id, expectedVersion } of items) {
+        const a = db.prepare('SELECT organization_id,site_id,device_id FROM anomalies WHERE id=?').get(id) as { organization_id: number; site_id: number; device_id: number } | undefined;
+        if (!a || a.organization_id !== session.organizationId || (visible && !visible.has(a.device_id))) throw fail(404, 'Olay bulunamadı.');
+        const current = Number((db.prepare('SELECT COALESCE(max(version),0) v FROM analyst_decisions WHERE anomaly_id=?').get(id) as { v: number }).v);
+        if (current !== expectedVersion) throw fail(409, 'Karar başka bir işlem tarafından güncellendi.');
+        version = current + 1;
+        db.prepare('INSERT INTO analyst_decisions(organization_id,site_id,anomaly_id,analyst_label,decision,note,version,decided_at_utc) VALUES(?,?,?,?,?,?,?,?)').run(a.organization_id, a.site_id, id, session.displayName, decision, note, version, stamp);
+        db.prepare('UPDATE anomalies SET status=? WHERE id=?').run(decision, id);
+        db.prepare('INSERT INTO audit_logs(organization_id,site_id,actor_type,actor_id,action,entity_type,entity_id,occurred_at_utc,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)').run(a.organization_id, a.site_id, 'account', String(session.accountId), 'anomaly.decision', 'anomaly', String(id), stamp, JSON.stringify({ decision, version, ...(items.length > 1 ? { bulk: items.length } : {}) }));
+      }
+      db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
+    return { version, decidedAtUtc: stamp };
+  };
+  app.post('/api/anomalies/:id/decisions', { schema: { params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } },
+    body: { type: 'object', additionalProperties: false, required: ['decision', 'note', 'expectedVersion'], properties: { ...decisionFields, expectedVersion: { type: 'integer', minimum: 0 } } } } }, async (request) => {
+    const b = request.body as { decision: string; note: string; expectedVersion: number };
+    return { ok: true, ...decide(request.session!, [{ id: (request.params as { id: number }).id, expectedVersion: b.expectedVersion }], b.decision, b.note) };
+  });
+  // Toplu karar: seçilen olayların hepsine aynı karar ve not.
+  app.post('/api/anomalies/decisions', { schema: { body: { type: 'object', additionalProperties: false, required: ['decision', 'note', 'items'], properties: { ...decisionFields,
+    items: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'object', additionalProperties: false, required: ['id', 'expectedVersion'], properties: { id: { type: 'integer', minimum: 1 }, expectedVersion: { type: 'integer', minimum: 0 } } } } } } } }, async (request) => {
+    const b = request.body as { decision: string; note: string; items: Array<{ id: number; expectedVersion: number }> };
+    return { ok: true, count: b.items.length, decidedAtUtc: decide(request.session!, b.items, b.decision, b.note).decidedAtUtc };
   });
   app.post('/api/collector/v1/batches', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } }, schema: { body: { type:'array', maxItems:500, items:{type:'object'} } } }, async (request, reply) => {
     const result = collector.process(request.body); const events = result.accepted;

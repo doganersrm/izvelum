@@ -4,7 +4,7 @@ import type { AnomalySummary, DashboardResponse, IntervalsResponse, Me, NoticesR
 import { dashboard, intervals, decide, authState, onAuthLost, logout as apiLogout, notices as apiNotices, confirmNetwork } from './api.ts';
 import { AuthGate, Shell, type Gate } from './auth.tsx';
 import { AgentsPanel } from './agents.tsx';
-import { buildModel, focusSlot, type Dev } from './model.ts';
+import { buildModel, dayOf, focusSlot, type Dev } from './model.ts';
 import { UiContext, type Ui } from './Stage.tsx';
 import { setMotion } from './engine/motion.ts';
 import { paletteVars, type ThemeName } from './engine/palette.ts';
@@ -24,6 +24,9 @@ function parseHash(): Route {
 }
 const toHash = (r: Route) => '#/' + (Object.entries(ROUTES).find(([, v]) => v === r.view)?.[0] ?? '') + (r.id ? '/' + r.id : '');
 const reducedQuery = () => matchMedia('(prefers-reduced-motion: reduce)');
+/** Olay listesi açık olaylarla açılır; cihaz listesi hepsini gösterir. */
+const defaultFilter = (view: View) => (view === 'events' ? 'Açık' : 'Tümü');
+type ListState = { filter: string; page: number; query: string };
 const isMobile = () => document.documentElement.clientWidth <= 1000;
 
 export function App() {
@@ -35,7 +38,11 @@ export function App() {
   const [motion, setMotionState] = useState(() => !reducedQuery().matches);
   const [route, setRoute] = useState<Route>(parseHash);
   const [zone, setZone] = useState('Tüm gruplar');
-  const [filter, setFilter] = useState('Tümü');
+  const [filter, setFilter] = useState(() => defaultFilter(parseHash().view));
+  const [query, setQueryState] = useState('');
+  const [selected, setSelected] = useState<number[]>([]);
+  // Gösterilen gün; null: canlı (son gün). Olay listesinde null bütün günler demektir.
+  const [date, setDateState] = useState<string | null>(null);
   const [pageNo, setPage] = useState(0);
   const [slot, setSlot] = useState<number | null>(null);
   const [day, setDay] = useState(14);
@@ -72,20 +79,26 @@ export function App() {
     }).catch((cause: Error) => setError(cause.message));
   }, [enter]);
   const ready = gate === null && !!me;
+  // Gün hızlı değiştirilirse yalnız en son istenen günün yanıtı kullanılır.
+  const wanted = useRef(date); wanted.current = date;
+  const pull = useCallback(async () => {
+    const day = wanted.current, [d, s] = await Promise.all([dashboard(), intervals(day)]);
+    if (wanted.current === day) { setDash(d); setSeries(s); }
+  }, []);
   useEffect(() => {
     if (!ready) return;
     setError('');
-    Promise.all([dashboard(), intervals()]).then(([d, s]) => { setDash(d); setSeries(s); }).catch((cause: Error) => setError(cause.message));
-  }, [ready]);
+    pull().catch((cause: Error) => { setError(cause.message); setFlash(cause.message); });
+  }, [ready, date, pull]);
   const refresh = useCallback(async () => { setDash(await dashboard()); }, []);
   // Canlı izleme: ajanlar dakikada bir veri gönderir; sekme görünürken grafikler de dakikada bir yenilenir.
   useEffect(() => {
     if (!ready) return;
-    const pull = () => { if (!document.hidden) Promise.all([dashboard(), intervals()]).then(([d, s]) => { setDash(d); setSeries(s); }).catch(() => undefined); };
-    const t = window.setInterval(pull, 60_000);
-    document.addEventListener('visibilitychange', pull);
-    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', pull); };
-  }, [ready]);
+    const tick = () => { if (!document.hidden) void pull().catch(() => undefined); };
+    const t = window.setInterval(tick, 60_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', tick); };
+  }, [ready, pull]);
   const refreshNotices = useCallback(async () => { try { setNotes(await apiNotices()); } catch { /* oturum kapandıysa kapı devralır */ } }, []);
   useEffect(() => {
     if (!ready) return;
@@ -118,10 +131,19 @@ export function App() {
     };
     fit(); window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit);
   }, []);
+  // Listeden ayrıntıya girip dönünce sekme, arama ve sayfa korunur; menüden girince liste varsayılanla açılır.
+  const at = useRef({ view: route.view, filter, page: pageNo, query }); at.current = { view: route.view, filter, page: pageNo, query };
+  const lists = useRef<Partial<Record<View, ListState>>>({});
   useEffect(() => {
     const on = () => {
       const c = carry.current; carry.current = null;
-      setRoute(parseHash()); setFilter(c?.filter ?? 'Tümü'); setPage(0); setSlot(c?.slot ?? null); setDay(c?.day ?? 14); setFocus(c?.focus ?? null); setModal(null); window.scrollTo(0, 0);
+      const next = parseHash(), { view: from, ...state } = at.current;
+      if (from === 'devices' || from === 'events') lists.current = { ...lists.current, [from]: state };
+      else if (from !== 'event' && from !== 'profile') lists.current = {};
+      const back = from === 'event' || from === 'profile' ? lists.current[next.view] : undefined;
+      setRoute(next); setFilter(c?.filter ?? back?.filter ?? defaultFilter(next.view)); setQueryState(c?.filter ? '' : back?.query ?? ''); setSelected([]);
+      if (c?.date !== undefined) setDateState(c.date);
+      setPage(c?.filter ? 0 : back?.page ?? 0); setSlot(c?.slot ?? null); setDay(c?.day ?? 14); setFocus(c?.focus ?? null); setModal(null); window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', on); return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -131,6 +153,9 @@ export function App() {
   }, [modal]);
 
   const model = useMemo(() => (dash && series ? buildModel(dash, series) : null), [dash, series]);
+  // Son gün canlı görünümdür; gece yarısından sonra eski günde takılı kalmasın.
+  useEffect(() => { if (route.view !== 'events' && date && date === series?.latest) setDateState(null); }, [route.view, date, series]);
+  const loadingDay = !!series && (date ?? series.latest) !== series.days[14];
 
   const toggleTheme = useCallback(() => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -146,16 +171,31 @@ export function App() {
     const event = (id?: number): AnomalySummary | undefined => model.events.find((e) => e.id === id) ?? model.events[0];
     const zoneDevices = () => model.devices.filter((d) => zone === 'Tüm gruplar' || d.zone === zone);
     const relevant = () => model.events.filter((e) => zone === 'Tüm gruplar' || device(e.deviceId).zone === zone);
-    return {
-      model, route, zone, filter, page: pageNo, slot, day, focus, busy, device, event, zoneDevices, relevant,
-      go: (r, c) => {
-        if (toHash(r) === location.hash) {
-          if (c) { if (c.filter !== undefined) setFilter(c.filter); if (c.slot !== undefined) setSlot(c.slot); if (c.day !== undefined) setDay(c.day); if (c.focus !== undefined) setFocus(c.focus); }
-          window.scrollTo(0, 0); return;
+    const listed = () => (date ? relevant().filter((e) => dayOf(e) === date) : relevant());
+    const go: Ctx['go'] = (r, c) => {
+      if (toHash(r) === location.hash) {
+        if (c) {
+          if (c.date !== undefined) setDateState(c.date);
+          if (c.filter !== undefined) setFilter(c.filter); if (c.slot !== undefined) setSlot(c.slot); if (c.day !== undefined) setDay(c.day); if (c.focus !== undefined) setFocus(c.focus);
         }
-        carry.current = c ?? null; location.hash = toHash(r);
+        window.scrollTo(0, 0); return;
+      }
+      carry.current = c ?? null; location.hash = toHash(r);
+    };
+    return {
+      model, route, zone, filter, page: pageNo, slot, day, focus, busy, device, event, zoneDevices, relevant, listed, date, query, selected, go,
+      setDate: (iso) => { setDateState(iso); setPage(0); setSlot(null); setDay(14); setFocus(null); setSelected([]); },
+      setQuery: (q) => { setQueryState(q); setPage(0); }, setSelected,
+      openProfile: (id, iso, k) => {
+        // Gün görünen 15 gündeyse tarih değişmez, yalnız o günün satırı seçilir.
+        const i = model.days.indexOf(iso);
+        go({ view: 'profile', id }, i >= 0 ? { slot: k, day: i } : { slot: k, day: 14, date: iso });
       },
-      modal: (k) => setModal(k), setFilter: (f) => { setFilter(f); setPage(0); }, setPage, setSlot, setDay, setFocus,
+      nextOpen: (e) => {
+        const open = listed().filter((x) => x.status === 'Açık' && x.id !== e.id);
+        return open.find((x) => x.score <= e.score) ?? open[0];
+      },
+      modal: (k) => setModal(k), setFilter: (f) => { setFilter(f); setPage(0); setSelected([]); }, setPage, setSlot, setDay, setFocus,
       review: (e, status) => {
         setBusy(true);
         decide(e.id, status, '', e.decisionVersion).then(refresh).catch(async (err: Error) => { setError(''); console.warn(err.message); await refresh(); }).finally(() => setBusy(false));
@@ -164,7 +204,7 @@ export function App() {
       openTraffic: (id, d, k, filter) => { setTraffic({ id, name: device(id).name, day: d, k, ...(filter ? { filter } : {}) }); setModal('traffic'); },
       me, setMe: (m) => setMe(m), logout, notices: notes, refreshNotices
     };
-  }, [model, route, zone, filter, pageNo, slot, day, focus, busy, toggleTheme, refresh, me, logout, notes, refreshNotices]);
+  }, [model, date, query, selected, route, zone, filter, pageNo, slot, day, focus, busy, toggleTheme, refresh, me, logout, notes, refreshNotices]);
 
   useEffect(() => {
     if (!ctx) return;
@@ -198,11 +238,11 @@ export function App() {
     <div className="frame" style={{ width: W * zoom, height: H * zoom }}>
       <div className={'artboard' + (mobile ? ' mobile' : '')} style={{ width: W, height: H, zoom }}>
         {mobile ? <MobileHeader ctx={ctx} /> : <Header ctx={ctx} />}
-        <main className="page" key={route.view + ':' + (route.id ?? '') + ':' + mobile} aria-live="polite" data-slot={k ?? undefined}>
+        <main className={'page' + (loadingDay ? ' loading' : '')} aria-busy={loadingDay} key={route.view + ':' + (route.id ?? '') + ':' + mobile} aria-live="polite" data-slot={k ?? undefined}>
           {Screen ? <Screen ctx={ctx} /> : <Reports ctx={ctx} mobile={mobile} onHeight={setReportH} />}
         </main>
       </div>
     </div>
-    <Modal kind={modal} close={() => setModal(null)} ctx={ctx} setZone={(z) => { setZone(z); setPage(0); setFilter('Tümü'); setFocus(null); }} resetView={() => { setZone('Tüm gruplar'); setFilter('Tümü'); setPage(0); setSlot(null); setDay(14); setFocus(null); }} refresh={refresh} mobile={mobile} traffic={traffic} />
+    <Modal kind={modal} close={() => setModal(null)} ctx={ctx} setZone={(z) => { setZone(z); setPage(0); setFilter(defaultFilter(route.view)); setSelected([]); setFocus(null); }} resetView={() => { setZone('Tüm gruplar'); setFilter(defaultFilter(route.view)); setQueryState(''); setSelected([]); setDateState(null); setPage(0); setSlot(null); setDay(14); setFocus(null); }} refresh={refresh} mobile={mobile} traffic={traffic} />
   </UiContext.Provider>);
 }

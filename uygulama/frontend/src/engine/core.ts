@@ -1,4 +1,4 @@
-// Izvelum.html çizim yardımcılarının portu. Her boyama çağrısından önce bind() ile bağlam ve palet seçilir.
+// Ortak çizim yardımcıları. Her boyama çağrısından önce bind() ile bağlam ve palet seçilir.
 import { palettes, type Palette, type ThemeName } from './palette.ts';
 
 export let c: CanvasRenderingContext2D = null as unknown as CanvasRenderingContext2D;

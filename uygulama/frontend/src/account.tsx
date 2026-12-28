@@ -335,7 +335,7 @@ function RuleForm({ rule, groups, done }: { rule: AlertRule | null; groups: Devi
 // --- Bildirimler ---
 export function Notices({ ctx, close }: { ctx: Ctx; close: () => void }) {
   const [only, setOnly] = useState(false), items = ctx.notices.items.filter((n) => !only || !n.read);
-  const open = (n: Notice) => { void api.readNotices({ ids: [n.id] }).then(ctx.refreshNotices); close(); ctx.go({ view: 'profile', id: n.deviceId }, { slot: n.slot, day: 14 }); };
+  const open = (n: Notice) => { void api.readNotices({ ids: [n.id] }).then(ctx.refreshNotices); close(); ctx.openProfile(n.deviceId, n.day, n.slot); };
   return <>
     <div className="notice-bar">
       <div className="seg" role="tablist" aria-label="Bildirim filtresi">

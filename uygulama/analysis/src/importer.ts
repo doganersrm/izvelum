@@ -1,4 +1,5 @@
 import { createReadStream } from 'node:fs';
+import { createGunzip } from 'node:zlib';
 import { createInterface } from 'node:readline';
 import { isIP } from 'node:net';
 import type { Flow, Interval } from '../../shared/contracts.ts';
@@ -22,9 +23,11 @@ export function validateInterval(value: unknown): value is Interval {
     !Number.isNaN(date.valueOf()) && quarterMinute.has(date.getMinutes()) && date.getSeconds() === 0 &&
     typeof row.complete === 'boolean' && Array.isArray(row.flows) && row.flows.every(validateFlow);
 }
+/** Satır satır JSON okur; .gz dosyaları açarak okur. */
 export async function importJsonl(path: string, maxLines = 100_000): Promise<ImportResult> {
   const records: Interval[] = []; const issues: ImportIssue[] = []; const ids = new Map<string, string>(); let duplicates = 0; let lineNo = 0;
-  const input = createReadStream(path, { encoding: 'utf8' });
+  const file = createReadStream(path), input = path.endsWith('.gz') ? file.pipe(createGunzip()) : file;
+  file.on('error', (error) => input.destroy(error));
   for await (const line of createInterface({ input, crlfDelay: Infinity })) {
     lineNo += 1;
     if (lineNo > maxLines) throw new Error('Dosya izin verilen satır sınırını aşıyor.');

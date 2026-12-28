@@ -5,25 +5,33 @@ import type { Dev, Model } from '../model.ts';
 import type { TrafficFilter } from '../traffic.tsx';
 import { Txt, Mono, Icon, Hit, Line, Dot, Box, Logo, Row, Span, v, textWidth } from '../ui.tsx';
 import { useUi } from '../Stage.tsx';
-import { longDate } from '../model.ts';
+import { dayLabel, decidedText, longDate, shiftDay } from '../model.ts';
 
 export type View = 'home' | 'devices' | 'events' | 'profile' | 'event' | 'reports';
 export type Route = { view: View; id?: number };
-export type ModalKind = 'zones' | 'filters' | 'search' | 'raw' | 'info' | 'dialinfo' | 'decision' | 'sources'
+export type ModalKind = 'zones' | 'filters' | 'calendar' | 'bulk' | 'search' | 'raw' | 'info' | 'dialinfo' | 'decision' | 'sources'
   | 'account' | 'profile' | 'security' | 'users' | 'groups' | 'rules' | 'notifications' | 'network' | 'agents' | 'traffic';
 /** Ana sayfada seçilen cihaz (null: tüm ağ) ve 15 dakikalık aralık. */
 export type Focus = { id: number | null; k: number };
 /** Sayfa geçişinde yeni sayfaya taşınan seçim. */
-export type Carry = { filter?: string; slot?: number | null; day?: number; focus?: Focus | null };
+export type Carry = { filter?: string; slot?: number | null; day?: number; focus?: Focus | null; date?: string | null };
 export type Ctx = {
   model: Model; route: Route; zone: string; filter: string; page: number; slot: number | null; day: number; focus: Focus | null; busy: boolean;
   go: (r: Route, carry?: Carry) => void; modal: (k: ModalKind) => void; setFilter: (f: string) => void; setPage: (p: number) => void;
   setSlot: (k: number | null) => void; setDay: (d: number) => void; setFocus: (f: Focus | null) => void; review: (e: AnomalySummary, status: string) => void;
   toggleTheme: () => void; toggleMotion: () => void;
-  /** Cihazın bağlantılarını aç: gün (model.days sırası) ve 15 dakikalık aralık. */
-  openTraffic: (deviceId: number, day: number, k: number, filter?: TrafficFilter) => void;
+  /** Seçili gün (YYYY-AA-GG); null: canlı. Olay listesinde null bütün günleri gösterir. */
+  date: string | null; setDate: (iso: string | null) => void;
+  /** Liste araması ve toplu karar için seçilen olaylar. */
+  query: string; setQuery: (q: string) => void; selected: number[]; setSelected: (ids: number[]) => void;
+  /** Cihaz profilini verilen gün ve aralıkta aç. */
+  openProfile: (deviceId: number, day: string, k: number) => void;
+  /** Karardan sonra sıradaki açık olay (puan sırasına göre). */
+  nextOpen: (e: AnomalySummary) => AnomalySummary | undefined;
+  /** Cihazın bağlantılarını aç: gün (YYYY-AA-GG) ve 15 dakikalık aralık. */
+  openTraffic: (deviceId: number, day: string, k: number, filter?: TrafficFilter) => void;
   me: Me; setMe: (m: Me) => void; logout: () => void; notices: NoticesResponse; refreshNotices: () => Promise<void>;
-  zoneDevices: () => Dev[]; relevant: () => AnomalySummary[]; device: (id?: number) => Dev; event: (id?: number) => AnomalySummary | undefined;
+  zoneDevices: () => Dev[]; relevant: () => AnomalySummary[]; /** Olay listesi: seçili gün varsa yalnız o gün. */ listed: () => AnomalySummary[]; device: (id?: number) => Dev; event: (id?: number) => AnomalySummary | undefined;
 };
 
 /** Zıplamasız sayfa içeriği: sıfır boyutlu kapsayıcı, tıklamaları engellemez. */
@@ -116,13 +124,36 @@ export function MobileHeader({ ctx }: { ctx: Ctx }) {
 export function Title({ a, b, x, y, size = 52 }: { a: string; b: string; x: number; y: number; size?: number }) {
   return <Row x={x} y={y} lead={{ size, f: 's' }} as="h1" gap={11}><Span size={size} f="s" ls={-2.1}>{a}</Span><Span size={size} f="i" ls={-2.2}>{b}</Span></Row>;
 }
-export function Zones({ ctx, x, y }: { ctx: Ctx; x: number; y: number }) {
-  return <button type="button" className="zones" onClick={() => ctx.modal('zones')} aria-label={`Grup seç: ${ctx.zone}`} style={{ left: x, top: y }}>
+/** Tarih gezgini: önceki gün, takvim, sonraki gün. Olay listesinde son günden sonrası "Tüm günler"dir. */
+export function DateNav({ ctx, compact = false }: { ctx: Ctx; compact?: boolean }) {
+  const { latest, first, todayName } = ctx.model, list = ctx.route.view === 'events', all = list && !ctx.date;
+  // Profilde ısı haritasından seçilen gün de geçerli tarihtir.
+  const cur = ctx.route.view === 'profile' && ctx.day !== 14 ? ctx.model.days[ctx.day] ?? latest : ctx.date ?? latest;
+  const set = (iso: string) => ctx.setDate(iso >= latest && !list ? null : iso);
+  const next = () => (cur >= latest ? ctx.setDate(null) : set(shiftDay(cur, 1)));
+  const canNext = all ? false : list || cur < latest, past = list ? !all : cur < latest;
+  const label = all ? 'Tüm günler' : compact ? dayLabel(cur) : longDate(cur, true);
+  return <div className={'date-nav' + (compact ? ' compact' : '')} role="group" aria-label="Tarih">
+    {past && !compact && <button type="button" className="date-live" onClick={() => ctx.setDate(null)}>{list ? 'Tüm günler' : todayName}</button>}
+    <button type="button" className="date-step" aria-label={all ? 'Son güne git' : 'Önceki gün'} title={all ? 'Son gün' : 'Önceki gün'} disabled={!all && cur <= first} onClick={() => (all ? ctx.setDate(latest) : set(shiftDay(cur, -1)))}><Icon name="ChevronLeft" size={17} color="currentColor" /></button>
+    <button type="button" className={'date-pick' + (past ? ' past' : '')} aria-label={`Tarih seç: ${all ? 'tüm günler' : longDate(cur, true)}`} title="Takvimi aç" onClick={() => ctx.modal('calendar')}><Icon name="CalendarDays" size={compact ? 15 : 17} color="currentColor" /><time>{label}</time></button>
+    <button type="button" className="date-step" aria-label="Sonraki gün" title="Sonraki gün" disabled={!canNext} onClick={next}><Icon name="ChevronRight" size={17} color="currentColor" /></button>
+  </div>;
+}
+/** Sayfa başlığının sağı: grup ve tarih. */
+export function Toolbar({ ctx }: { ctx: Ctx }) {
+  return <div className="toolbar" style={{ right: -1376, top: 117 }}><Zones ctx={ctx} /><DateNav ctx={ctx} /></div>;
+}
+export function MobileToolbar({ ctx, zones = true }: { ctx: Ctx; zones?: boolean }) {
+  return <div className="toolbar mobile" style={{ right: -374, top: zones ? 107 : 112 }}>
+    {zones && <button type="button" className="mzone" aria-label={`Grup seç: ${ctx.zone}`} onClick={() => ctx.modal('zones')}><span>{ctx.zone}</span><Icon name="ChevronDown" size={15} color="currentColor" /></button>}
+    <DateNav ctx={ctx} compact />
+  </div>;
+}
+function Zones({ ctx }: { ctx: Ctx }) {
+  return <button type="button" className="zones" onClick={() => ctx.modal('zones')} aria-label={`Grup seç: ${ctx.zone}`}>
     <Icon name="Layers" x={23} y={21} size={18} /><Txt x={42} y={26} size={14.5} f="b" fit={100}>{ctx.zone}</Txt><Icon name="ChevronDown" x={157} y={21} size={17} />
   </button>;
-}
-export function Stamp({ ctx, x = 1376, y = 141 }: { ctx: Ctx; x?: number; y?: number }) {
-  return <><Icon name="CalendarDays" x={x - 188} y={y} size={18} color={v('sub')} /><Txt x={x - 165} y={y + 5} size={15} ls={-0.2} as="time">{longDate(ctx.model.days[14], true)}</Txt></>;
 }
 export function Foot({ ctx, y = 951 }: { ctx: Ctx; y?: number }) {
   // Parçalar yan yana: her biri bir öncekinin genişliğine göre yerleşir.
@@ -137,17 +168,18 @@ export function Foot({ ctx, y = 951 }: { ctx: Ctx; y?: number }) {
     </Hit>
   </footer>;
 }
-export function Tabs({ ctx, x, y, items }: { ctx: Ctx; x: number; y: number; items: string[] }) {
+export function Tabs({ ctx, x, y, items, count }: { ctx: Ctx; x: number; y: number; items: string[]; count?: (tab: string) => number }) {
   return <div className="tabs" role="tablist" aria-label="Durum filtresi" style={{ left: x, top: y }}>
-    {items.map((t) => <button key={t} type="button" role="tab" aria-selected={ctx.filter === t} className={'tab' + (ctx.filter === t ? ' on' : '')} onClick={() => ctx.setFilter(t)}>{t}</button>)}
+    {items.map((t) => <button key={t} type="button" role="tab" aria-selected={ctx.filter === t} className={'tab' + (ctx.filter === t ? ' on' : '')} onClick={() => ctx.setFilter(t)}>{t}{count && <span className="tab-n">{count(t)}</span>}</button>)}
   </div>;
 }
 export function Pager({ ctx, x, y, pages }: { ctx: Ctx; x: number; y: number; pages: number }) {
+  const cur = Math.min(ctx.page, pages - 1);
   return <>
-    <Mono x={x - 100} y={y + 5} size={13.5} align="right">{`${ctx.page + 1} / ${pages}`}</Mono>
+    <Mono x={x - 100} y={y + 5} size={13.5} align="right">{`${cur + 1} / ${pages}`}</Mono>
     {[0, 1].map((j) => {
-      const xx = x - 62 + j * 43, can = j ? ctx.page + 1 < pages : ctx.page > 0;
-      return <button key={j} type="button" className="circle-btn" disabled={!can} aria-label={j ? 'Sonraki sayfa' : 'Önceki sayfa'} onClick={() => ctx.setPage(ctx.page + (j ? 1 : -1))} style={{ left: xx - 18, top: y - 18, width: 36, height: 36 }}>
+      const xx = x - 62 + j * 43, can = j ? cur + 1 < pages : cur > 0;
+      return <button key={j} type="button" className="circle-btn" disabled={!can} aria-label={j ? 'Sonraki sayfa' : 'Önceki sayfa'} onClick={() => ctx.setPage(cur + (j ? 1 : -1))} style={{ left: xx - 18, top: y - 18, width: 36, height: 36 }}>
         <Icon name={j ? 'ChevronRight' : 'ChevronLeft'} size={17} color={can ? v('ink') : v('disabled')} />
       </button>;
     })}
@@ -158,6 +190,12 @@ export function Breadcrumb({ label, onClick, x = 65, y = 120 }: { label: string;
   return <Hit x={x - 4} y={y - 24} w={w} h={38} label={`${label} sayfasına dön`} onClick={onClick} className="crumb">
     <Icon name="ArrowLeft" x={12} y={20} size={17} color={v('sub')} /><Txt x={27} y={24} size={14} f="b" color={v('sub')}>{label}</Txt>
   </Hit>;
+}
+/** Kapanmış satırın kararı: üzerine gelince ya da klavyeyle odaklanınca görünür. */
+export function DecisionTip({ e, x, y, up = false }: { e: AnomalySummary; x: number; y: number; up?: boolean }) {
+  return <div className={'decision-tip' + (up ? ' up' : '')} role="tooltip" style={{ left: x, top: y }}>
+    <b>{e.status}</b><span>{e.decision ? `${e.decision.by} · ${decidedText(e)}` : 'Karar kaydı yok'}</span>{e.decision?.note && <p>{e.decision.note}</p>}
+  </div>;
 }
 export const page = <T,>(list: T[], count: number, p: number) => {
   const pages = Math.max(1, Math.ceil(list.length / count)), cur = Math.min(Math.max(0, p), pages - 1);

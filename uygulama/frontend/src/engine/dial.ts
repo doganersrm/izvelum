@@ -1,4 +1,4 @@
-// Izvelum.html dial() ve sweeper() portu. Kadranın çizgileri 96 gerçek değeri işaretler;
+// Davranış izi kadranı ve tarama çizgisi. Kadranın çizgileri 96 gerçek değeri işaretler;
 // dalgalanma yalnızca arkadaki geçmiş katmanlarına uygulanır.
 import { P, c, mobile, isDark, pi, TAU, lerp, mix, line, M, circle, glow, halo, trafficLevel, signalAt, MB, lerpSeries, pill, clock, volume } from './core.ts';
 import type { Look } from '../Stage.tsx';
@@ -43,7 +43,7 @@ export function buildDial(I: DialInput) {
       if (d0 === null || d0 === undefined || d1 === null || d1 === undefined) { pts[p + 2] = -1; continue; }
       const radius = rad(lerp(d0, d1, v)) + r * 0.009 * m * g;
       const activity = lerp(levels[n]!, levels[next]!, v);
-      const lift = r * 0.031 * Math.sqrt(Math.max(0.22, strength * activity)) * (0.83 + 0.17 * Math.cos(z * TAU)) * g;
+      const lift = r * 0.031 * Math.sqrt(strength * activity) * (0.83 + 0.17 * Math.cos(z * TAU)) * g;
       const phi = angle * 4 - z * 3.6, psi = angle * 7 + z * 2.3;
       pts[p] = Math.cos(angle); pts[p + 1] = Math.sin(angle); pts[p + 2] = radius;
       pts[p + 3] = lift * Math.sin(phi); pts[p + 4] = lift * Math.cos(phi);
@@ -121,29 +121,13 @@ export function paintDialFrame(m: DialModel, sec: number, look?: Look<DialPick, 
     c.strokeStyle = color; c.lineWidth = (mobile ? 1.03 : 1.16) + z * 0.14;
     c.globalAlpha = (isDark() ? 0.94 : 0.86) * Math.min(1, m.g * 1.4); c.stroke();
   }
-  // Geçmiş izlerde ana ekrandaki gibi kayan ışık: her iz kendi hızında, kesintisiz dolaşır.
-  if (m.g > 0.98) {
-    if (isDark()) c.globalCompositeOperation = 'lighter';
-    const n = threads[0] ? threads[0].pts.length / 7 : 0;
-    threads.forEach(({ pts, z }, i) => {
-      const t = ((sec / (16 + 5 * z)) + i * 0.37) % 1, p = Math.floor(t * (n - 1)) * 7;
-      if (!(pts[p + 2]! >= 0)) return;
-      const radius = pts[p + 2]! + pts[p + 3]! * c1 - pts[p + 4]! * s1 + pts[p + 5]! * c2 - pts[p + 6]! * s2;
-      const X = cx + pts[p]! * radius, Y = cy + pts[p + 1]! * radius;
-      glow(X, Y, mobile ? 7 : 9, mix(P.curveA, P.highlight, 0.5 + 0.5 * z), 0.55 + 0.3 * z);
-      c.globalAlpha = 0.9; circle(X, Y, mobile ? 1.4 : 1.7, P.highlight, null);
-    });
-    c.globalCompositeOperation = 'source-over';
-  }
   c.globalAlpha = 1;
   // 96 çubuk iki renkte; her renk tek yol olarak çizilir.
   for (const on of [true, false]) {
     c.beginPath();
     for (const b of bars) {
       if (b.flag || b.chosen || (b.v > 0) !== on) continue;
-      // Hafif dalga: uç, çevre boyunca dolaşan bir dalgayla birkaç piksel nefes alır (gerçek değeri değiştirmez).
-      const wob = b.v > 0 ? r * (0.008 + 0.014 * b.level) * Math.sin(phase * 1.5 - b.j * 0.42) * m.g : 0;
-      c.moveTo(...b.from); c.lineTo(...m.point(b.u, Math.max(b.r1 + 1, b.r2 + wob)));
+      c.moveTo(...b.from); c.lineTo(...b.to);
     }
     c.strokeStyle = on ? P.bar : P.offbar; c.lineWidth = mobile ? 1.65 : 2.25; c.stroke();
   }

@@ -89,3 +89,10 @@ Desktop.ini
 
 # Gorsel dogrulama ciktilari (ekran goruntuleri, video)
 gorsel-dogrulama/
+
+# İlk tasarım taslağı ve görselleri (yalnız yerel)
+/referans/
+/Izvelum.html
+/marka/Izvelum-Kapak.png
+/ornek/*.cjs
+/ornek/*.jsonl

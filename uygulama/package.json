@@ -13,7 +13,6 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build --config frontend/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test --test-concurrency=1 tests/*.test.ts ../collector/tests/*.test.ts",
-    "test:legacy": "node ../ornek/test.cjs",
     "test:e2e": "node --test --test-concurrency=1 tests/ui.test.ts",
     "db:migrate": "node database/src/cli.ts migrate",
     "db:seed": "node database/src/cli.ts seed",

@@ -1,4 +1,4 @@
-// Izvelum.html paletleri. Ekran ve grafikler aynı değerleri kullanır.
+// Koyu ve açık tema paletleri. Ekran ve grafikler aynı değerleri kullanır.
 export const palettes = {
  dark:{
   bg:'#091f20',ink:'#f3f7ed',text:'#dbe9df',sub:'#aec6bd',sub2:'#98b3ab',rule:'#264543',outline:'#345754',

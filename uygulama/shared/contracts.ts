@@ -15,6 +15,8 @@ export type AnomalySummary = AnalysisEvent & {
   id: number; code: string; deviceId: number; ip: string; zone: string; status: string; decisionVersion: number;
   /** Olay bir alarm kuralından açıldıysa kuralın adı ve eşleşmenin açıklaması. */
   rule?: { name: string; detail: string };
+  /** Son karar: kim, ne zaman, hangi notla. Hiç karar verilmediyse yok. */
+  decision?: { by: string; at: string; note: string };
 };
 export type DashboardResponse = { generatedAt: string; timezone: 'Europe/Istanbul'; devices: DeviceSummary[]; anomalies: AnomalySummary[] };
 
@@ -23,7 +25,10 @@ export type IntervalSeries = {
   deviceId: number; rows: Array<Array<number | null>>; median: Array<number | null>; counts: number[];
   knownTargets: number; knownServices: string[];
 };
-export type IntervalsResponse = { days: string[]; slotMinutes: 15; devices: IntervalSeries[]; raw: Record<number, Interval> };
+/** first/latest: verisi olan ilk ve son yerel gün; days[14] istenen gündür (istenmediyse latest). */
+export type IntervalsResponse = { days: string[]; first: string; latest: string; slotMinutes: 15; devices: IntervalSeries[]; raw: Record<number, Interval> };
+/** Bir ayın verisi olan günleri ve o günlerdeki olay sayıları (YYYY-AA-GG). open: Açık ya da İncelemede. */
+export type CalendarResponse = { month: string; first: string; latest: string; days: Array<{ day: string; events: number; open: number }> };
 /** Bir cihazın seçili zaman aralığındaki bağlantıları (program + hedef + port) ve alan adı sorguları. */
 export type TrafficFlow = { process: string; dst: string; host: string | null; port: number; proto: string; out: number; in: number; conns: number; first: string; last: string };
 export type TrafficResponse = {

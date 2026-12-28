@@ -49,7 +49,7 @@ export async function seedDemo(db: DatabaseSync): Promise<void> {
   const hasDemo = Number((db.prepare('SELECT count(*) AS n FROM organizations').get() as {n:number}).n) > 0;
   if (hasDemo) return;
   const inventory = JSON.parse(readFileSync(resolve(projectRoot, 'ornek/cihazlar.json'), 'utf8')) as Inventory[];
-  const imported = await importJsonl(resolve(projectRoot, 'ornek/araliklar.jsonl'));
+  const imported = await importJsonl(resolve(projectRoot, 'ornek/araliklar.jsonl.gz'));
   if (imported.issues.length) throw new Error(`Sentetik veri doğrulanamadı: ${imported.issues.length} satır.`);
   const grouped = groupForAnalysis(imported.records);
   db.exec('BEGIN IMMEDIATE');

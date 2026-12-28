@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { analyse, MB, median } from '../analysis/src/engine.ts';
 import { groupForAnalysis, importJsonl } from '../analysis/src/importer.ts';
 
-const input = resolve(import.meta.dirname, '../../ornek/araliklar.jsonl');
+const input = resolve(import.meta.dirname, '../../ornek/araliklar.jsonl.gz');
 const imported = await importJsonl(input);
 const grouped = groupForAnalysis(imported.records);
 const results = [...grouped.entries()].map(([device, rows]) => ({ device, result: analyse(rows) }));
