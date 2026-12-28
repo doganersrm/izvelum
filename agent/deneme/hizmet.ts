@@ -86,8 +86,12 @@ try {
   if (hash() !== sha(b) || state().pending || !running()) throw new Error('Bozuk sürüm yeniden kuruldu.');
   say('bozuk sürüm yeniden denenmedi');
 
-  const rows = await call('GET', '/api/admin/agents') as Array<{ status: string }>;
-  if (rows.length !== 1 || rows[0]!.status !== 'çevrimiçi') throw new Error('Ajan sunucuda çevrim içi değil: ' + JSON.stringify(rows));
+  // Ajan ilk gönderimini açılıştan bir dakika sonra yapar; sunucu o zaman çevrim içi gösterir.
+  for (let i = 0, rows: Array<{ status: string }> = []; ; i++, await sleep(5000)) {
+    rows = await call('GET', '/api/admin/agents');
+    if (rows.length === 1 && rows[0]!.status === 'çevrimiçi') break;
+    if (i > 36) throw new Error('Ajan sunucuda çevrim içi değil: ' + JSON.stringify(rows));
+  }
   say('ajan sunucuda çevrim içi');
   say(run(a, ['kaldir', '--veriyi-sil']).trim());
   if (existsSync(program) || existsSync(data)) throw new Error('Kaldırma dosya bıraktı.');
